@@ -1,0 +1,286 @@
+import * as T from 'three';
+import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
+import {colors,joints,shownRole,type Joint,type PartSpec} from './motion-data.ts';
+import {transforms,viewingDirection,patellaRatio,extensorWeight} from './motion-rig.ts';
+import {rigParts} from './motion-skin.ts';
+import type {MotionRange} from './motion-range.ts';
+
+export type Models=Map<string,T.BufferGeometry>;
+export type Visibility=Record<string,number>;
+export function opacityFor(part:PartSpec,visibility:Visibility){
+ return visibility[part.name]??1;
+}
+
+// Bind in the atlas's rest coordinates. Muscle deformation and patellar
+// tracking are schematic, not measurements of activation or joint mechanics.
+function bind(source:T.BufferGeometry,part:PartSpec,joint:Joint){
+ const {axis,pivot,max}=joints[joint];
+ const rest=source.getAttribute('position');
+ const geometry=new T.BufferGeometry();
+ geometry.setAttribute('position',rest.clone());
+ geometry.setIndex(source.index!.clone());
+ geometry.computeVertexNormals();
+ const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({roughness:.72}));
+ const {binding}=part;
+ const weights=new Float32Array(rest.count);
+ if(binding==='quadriceps'||binding==='calf'||Array.isArray(binding)){
+  for(let i=0;i<weights.length;i++){
+   const y=rest.getY(i);
+   if(binding==='calf')weights[i]=T.MathUtils.smoothstep(y,.28,.47);
+   else weights[i]=binding==='quadriceps'?extensorWeight(y):1-T.MathUtils.smoothstep(y,...binding);
+  }
+ }
+ const point=new T.Vector3(),correction=new T.Vector3(),origin=new T.Vector3();
+ const calfAnchor=new T.Vector3(0,.47,-.052).sub(pivot);
+ const twistAxis=new T.Vector3(0,1,0),twistOrigin=new T.Vector3(-.077,.44,-.023);
+ function pose(angle:number,twist=0){
+  if(binding==='fixed')return;
+  const radians=T.MathUtils.degToRad(angle);
+  if(binding==='moving'||binding==='patella'){
+   mesh.quaternion.setFromAxisAngle(axis,radians*(binding==='patella'?patellaRatio:1));
+    mesh.position.copy(pivot).applyQuaternion(mesh.quaternion).negate().add(pivot);
+    if(twist&&binding==='moving'){
+     const rotation=new T.Quaternion().setFromAxisAngle(twistAxis,twist);
+     mesh.position.add(point.copy(twistOrigin).applyQuaternion(rotation).negate().add(twistOrigin).applyQuaternion(mesh.quaternion));
+     mesh.quaternion.multiply(rotation);
+    }
+   return;
+  }
+  // Slide the calf along the moving lower leg instead of twisting it through
+  // the tibia. Distribute the fixed femoral anchor's offset over the belly.
+  if(binding==='calf'){
+   correction.copy(calfAnchor).applyAxisAngle(axis,radians).negate().add(calfAnchor);
+  }
+  const position=geometry.getAttribute('position');
+  for(let i=0;i<rest.count;i++){
+   point.fromBufferAttribute(rest,i);
+    const y=point.y;
+    if(twist){
+     // The patella tracks the femur; only the fibres below it follow tibial rotation.
+     const tibial=binding==='quadriceps'?1-T.MathUtils.smoothstep(y,.430,.444)
+      :binding==='calf'?1-weights[i]:weights[i];
+     point.sub(twistOrigin).applyAxisAngle(twistAxis,twist*tibial).add(twistOrigin);
+    }
+   if(binding==='calf'){
+    const proximal=T.MathUtils.smoothstep(y,.443,.47);
+    point.sub(pivot).applyAxisAngle(axis,radians).add(pivot).addScaledVector(correction,weights[i]);
+    if(proximal)point.lerp(origin.fromBufferAttribute(rest,i),proximal);
+   }else point.sub(pivot).applyAxisAngle(axis,radians*weights[i]).add(pivot);
+    if(part.name.startsWith('肱二头肌')||part.name==='肱肌'){
+     const long=part.name.startsWith('肱二头肌');
+    const belly=T.MathUtils.smoothstep(y,1.09,1.16)*(1-T.MathUtils.smoothstep(y,1.19,long?1.36:1.29));
+    point.z+=belly*(long?.032:.019)*angle/max;
+    point.y+=belly*.012*angle/max;
+   }
+   position.setXYZ(i,point.x,point.y,point.z);
+  }
+  position.needsUpdate=true;
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+ }
+ return {mesh,part,pose};
+}
+
+export function createRig(models:Models,joint:Joint){
+ const config=joints[joint];
+ const standard=joint==='肘关节'||joint==='膝关节';
+ const parts=standard?config.parts.flatMap(part=>part.ids.map(id=>bind(models.get(id)!,part,joint)))
+  :rigParts(joint,config.parts,models);
+ function apply(index:number,angle:number,bonesOnly=false){
+  const matrices=standard?null:transforms(joint,index,angle);
+  for(const p of parts){
+   if(bonesOnly&&p.part.roles[0]!=='骨骼')continue;
+   if('apply' in p)p.apply(matrices!);
+   else if(index>=2)p.pose(65,T.MathUtils.degToRad(index===2?angle:-angle));
+   else p.pose(angle);
+  }
+ }
+ return {parts,apply,standard};
+}
+
+export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:(name:string)=>void){
+ const config=joints[joint];
+ const renderer=new T.WebGLRenderer({antialias:true,alpha:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+ const canvas=renderer.domElement;
+  canvas.setAttribute('aria-label',`${joint}三维模型，拖动旋转，点击选择结构`);
+ host.appendChild(canvas);
+ const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.01,10);
+ const orbit=new OrbitControls(camera,canvas);
+ orbit.target.copy(config.target);
+ camera.position.copy(orbit.target).add(new T.Vector3(-1,.06,.16));
+ orbit.minZoom=.6;orbit.maxZoom=6;
+ orbit.update();orbit.saveState();
+ const light=new T.DirectionalLight(0xfff8ef,2.25);
+ light.position.set(-2,3,4);
+ scene.add(new T.HemisphereLight(0xffffff,0xd8dde3,1.6),light);
+  const {parts,apply}=createRig(models,joint);
+  parts.forEach(p=>scene.add(p.mesh));
+  const reference=new T.MeshBasicMaterial({color:0x426b83,transparent:true,opacity:.21,depthWrite:false});
+  const ghosts=parts.filter(p=>p.part.roles[0]==='骨骼').map(({mesh,part})=>{
+   const copy=new T.Mesh(mesh.geometry,reference);
+   copy.visible=false;copy.matrixAutoUpdate=false;scene.add(copy);
+   return {mesh,copy,start:new T.Matrix4()};
+  });
+  function startPose(range:MotionRange){
+   const pose=range.pose(range.start);
+   apply(pose.index,pose.angle,true);
+   for(const g of ghosts){
+    g.mesh.updateMatrixWorld(true);g.start.copy(g.mesh.matrixWorld);
+   }
+  }
+ const draw=()=>renderer.render(scene,camera);
+ orbit.addEventListener('change',draw);
+  let span=config.half,wide=config.half*.64;
+  const project=()=>{
+  const w=host.clientWidth,h=host.clientHeight;
+  if(!w||!h)return;
+  renderer.setSize(w,h);
+   const half=Math.max(span,wide*h/w);
+  camera.top=half;camera.bottom=-half;camera.left=-half*w/h;camera.right=-camera.left;
+  camera.updateProjectionMatrix();draw();
+  };
+  const resize=new ResizeObserver(project);
+ resize.observe(host);
+ const ray=new T.Raycaster(),start=new T.Vector2();
+ canvas.onpointerdown=e=>start.set(e.clientX,e.clientY);
+ canvas.onpointerup=e=>{
+  if(!e.isPrimary||e.button!==0||start.distanceTo(new T.Vector2(e.clientX,e.clientY))>5)return;
+  const r=canvas.getBoundingClientRect();
+  ray.setFromCamera(new T.Vector2(2*(e.clientX-r.left)/r.width-1,1-2*(e.clientY-r.top)/r.height),camera);
+  const hits=ray.intersectObjects(parts.filter(p=>p.mesh.visible).map(p=>p.mesh));
+  const hit=hits.find(h=>h.object instanceof T.Mesh&&!h.object.material.transparent)??hits[0];
+  const match=parts.find(p=>p.mesh===hit?.object);
+  if(match)onPick(match.part.name);
+ };
+  let previous=NaN,lastAction=-1,lastKey='';
+  const guide=new T.Group();
+  const line=new T.Line(new T.BufferGeometry(),new T.LineBasicMaterial({color:0x006f9a,depthTest:false}));
+  const axis=new T.Line(new T.BufferGeometry(),new T.LineBasicMaterial({color:0xcb6814,depthTest:false}));
+  const radii=new T.Line(new T.BufferGeometry(),new T.LineDashedMaterial({color:0x006f9a,transparent:true,opacity:.6,depthTest:false}));
+  const marker=new T.Mesh(new T.SphereGeometry(1,16,12),new T.MeshBasicMaterial({color:0x005b85,depthTest:false}));
+  const arrow=new T.Mesh(new T.ConeGeometry(1,2.6,16),marker.material);
+  guide.add(line,axis,radii,marker,arrow);scene.add(guide);
+  guide.visible=false;
+  for(const child of guide.children)child.renderOrder=5;
+  let curve:T.CatmullRomCurve3;
+  // Fit the entire path, not just the initial posture. Do this once per
+  // movement so pauses, visibility edits and playback never move the camera.
+  function frame(range:MotionRange){
+   const index=range.positive;
+   const action=config.actions[index];
+   const dir=viewingDirection(joint,action.name).normalize();
+   const right=new T.Vector3().crossVectors(camera.up,dir).normalize(),up=new T.Vector3().crossVectors(dir,right);
+   const box=new T.Box3(),p=new T.Vector3();
+   const samples=range.circle?16:8;
+   const matrices=new Map<T.Mesh,T.Matrix4[]>(),initial=new T.Vector3();
+   let best=-1,tracked:{mesh:T.Mesh;i:number}|undefined;
+   for(let k=0;k<=samples;k++){
+    const pose=range.pose(range.min+(range.max-range.min)*k/samples);
+    apply(pose.index,pose.angle,true);
+    for(const {mesh,part} of parts){
+     if(part.roles[0]!=='骨骼')continue;
+     if(joint==='髋关节'&&index<4&&part.drivers?.[0]==='shin')continue;
+     mesh.updateMatrixWorld(true);
+     if(!k)matrices.set(mesh,[]);
+     const path=matrices.get(mesh)!;
+     path.push(mesh.matrixWorld.clone());
+     const positions=mesh.geometry.getAttribute('position');
+     for(let i=0;i<positions.count;i++){
+      p.fromBufferAttribute(positions,i).applyMatrix4(mesh.matrixWorld);
+      // Keep long extrinsic tendons attached but frame the joint under study.
+      if((joint==='手指'||joint==='拇指')&&p.y>.91)continue;
+      if(joint==='足趾'&&p.y>.096)continue;
+      if((joint==='足部'||joint==='踝关节')&&p.y>.29)continue;
+      if(joint==='肩胛带'&&(p.y<1.15||p.y>1.60))continue;
+      if(joint==='膝关节'&&index>=2&&p.y>.635)continue;
+      if(joint==='胸廓'&&p.y<1.055)continue;
+      // Track a visible bone landmark with a large projected excursion.
+      if(k===(range.circle?samples/2:samples)){
+       initial.fromBufferAttribute(positions,i).applyMatrix4(path[0]).sub(p).projectOnPlane(dir);
+       if(initial.lengthSq()>best){
+        best=initial.lengthSq();
+        tracked={mesh,i};
+       }
+      }
+      p.set(p.dot(right),p.dot(up),p.dot(dir));box.expandByPoint(p);
+     }
+    }
+   }
+   const c=box.getCenter(new T.Vector3()),size=box.getSize(new T.Vector3());
+   span=Math.max(.025,size.y*.56,size.z*.36);wide=Math.max(.025,size.x*.56);
+   if(!tracked)throw new Error(`缺少运动参照点：${joint}`);
+   const {mesh,i}=tracked;
+   const track=matrices.get(mesh)!.map(m=>new T.Vector3().fromBufferAttribute(mesh.geometry.getAttribute('position'),i).applyMatrix4(m));
+   curve=new T.CatmullRomCurve3(track,false,'catmullrom');
+   line.geometry.setFromPoints(curve.getPoints(96));line.geometry.computeBoundingSphere();
+   marker.scale.setScalar(span*.019);arrow.scale.setScalar(span*.032);
+   // Only draw an axis for fixed-axis examples. Compound motion may have
+   // a changing centre and cannot be inferred from a circular-looking path.
+   axis.visible=radii.visible=false;
+   if(!range.circle&&(['肘关节','膝关节','腕关节','踝关节','前臂'].includes(joint)||
+      (joint==='肩关节'&&action.name.endsWith('旋')))){
+    const a=track[0],u=track[samples/2].clone().sub(a),v=track[samples].clone().sub(a);
+    const normal=new T.Vector3().crossVectors(u,v);
+    if(normal.lengthSq()>1e-14){
+     const centre=v.clone().cross(normal).multiplyScalar(u.lengthSq())
+      .addScaledVector(normal.clone().cross(u),v.lengthSq()).multiplyScalar(.5/normal.lengthSq()).add(a);
+     radii.geometry.setFromPoints([a,centre,track[samples]]);
+     radii.geometry.computeBoundingSphere();radii.computeLineDistances();
+     radii.material.dashSize=span*.035;radii.material.gapSize=span*.025;
+     radii.visible=true;
+     normal.normalize().multiplyScalar(span*.6);
+     axis.geometry.setFromPoints([centre.clone().sub(normal),centre.clone().add(normal)]);
+     axis.geometry.computeBoundingSphere();axis.visible=true;
+    }
+   }
+   orbit.target.copy(right).multiplyScalar(c.x).addScaledVector(up,c.y).addScaledVector(dir,c.z);
+   camera.position.copy(orbit.target).addScaledVector(dir,1.5);camera.zoom=1;
+   orbit.update();orbit.saveState();project();
+  }
+ return {
+  reset:()=>orbit.reset(),
+  face(direction:number){
+   camera.position.copy(orbit.target).add(new T.Vector3(direction===0?-1:0,0,direction));
+   orbit.update();draw();
+  },
+    update(angle:number,index:number,selected:string[],visibility:Visibility,compare:boolean,returning:boolean,loaded:boolean,range:MotionRange,trace:boolean){
+    const changed=lastKey!==range.key;
+    if(changed)frame(range);
+    if(changed||index!==lastAction)startPose(range);
+    if(changed||previous!==angle||index!==lastAction){
+     const pose=range.pose(angle);
+     apply(pose.index,pose.angle);
+    }
+    lastKey=range.key;
+    guide.visible=trace;
+    if(trace){
+     const reverse=range.backward!==returning,t=reverse ? .12 : .88;
+     curve.getPoint((angle-range.min)/(range.max-range.min),marker.position);
+     curve.getPoint(t,arrow.position);
+     arrow.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),curve.getTangent(t).multiplyScalar(reverse?-1:1));
+    }
+    for(const {part,mesh} of parts){
+    const opacity=opacityFor(part,visibility);
+    mesh.visible=opacity>0;
+    const mat=mesh.material;
+      mat.color.set(colors[selected.includes(part.name)?'选中':shownRole(part,joint,index,returning,loaded)]);
+    if(mat.transparent!==(opacity<1))mat.needsUpdate=true;
+    mat.transparent=opacity<1;mat.opacity=opacity;mat.depthWrite=opacity===1;
+   }
+    for(const g of ghosts){
+     g.mesh.updateMatrixWorld(true);
+     g.copy.visible=compare&&g.mesh.visible&&!g.mesh.matrixWorld.equals(g.start);
+     if(g.copy.visible){g.copy.matrix.copy(g.start);g.copy.matrixWorldNeedsUpdate=true;}
+    }
+    previous=angle;lastAction=index;draw();
+  },
+  dispose(){
+    resize.disconnect();orbit.dispose();reference.dispose();
+    for(const obj of [line,axis,radii,marker,arrow])obj.geometry.dispose();
+    line.material.dispose();axis.material.dispose();radii.material.dispose();marker.material.dispose();
+   parts.forEach(({mesh})=>{mesh.geometry.dispose();mesh.material.dispose();});
+    renderer.dispose();renderer.forceContextLoss();canvas.remove();
+  }
+ };
+}

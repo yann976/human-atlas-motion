@@ -1,64 +1,49 @@
-# Human Atlas
+# 运动解剖 · Human Atlas Motion
 
-An interactive 3D anatomy explorer built with React, Three.js, and shadcn/ui. Take the BodyParts3D adult male reference apart into **2,234 individually selectable meshes**, explore **15 anatomical systems**, and search **3,432 named concepts**.
+在浏览器里观察关节怎样运动、哪些肌肉参与，以及同一块肌肉在不同动作中的作用。基于 [ashemag/human-atlas](https://github.com/ashemag/human-atlas) 开发，默认进入中文运动播放器，保留原版全身图谱。
 
-**[Explore the live demo](https://human-atlas-seven.vercel.app)**
+![选中大菱形肌，观察肩胛骨后缩，在右侧查看附着点并切换到小菱形肌](docs/preview.png)
 
-## Explore
+## 可以学什么
 
-- Orbit, zoom, and select structures directly on the body.
-- Toggle individual systems or use skeleton and organ presets.
-- Move from assembled anatomy to a spaced inventory of every visible piece.
-- Search anatomical names and source identifiers.
-- Isolate a selected structure and read its details.
-- Use compact controls and detail panels on mobile.
+- **20 个部位、118 个动作**：支持循环、慢放、逐步调整姿势、运动轨迹和起点对照。34 对动作可在全程和单向之间切换。
+- **197 个肌肉学习条目**：按左右侧、肌头或分部分列，查看起止点、神经支配、功能和相关动作。没有独立网格的部分肌肉另附文字说明。
+- **全身图谱**：探索 15 个系统、2,234 个可选网格和 3,432 个命名概念。可搜索、隐藏、调节透明度和拆开展示。
 
-## Run locally
+第一次使用可以搜索「肩胛下肌」，打开「轨迹」，观察前臂从外旋位经过中立位转向腹部。更多示例见[运动解剖使用说明](运动解剖.md)。
 
-Requires Node.js 22.13 or newer. No API keys or accounts are needed.
+## 本地运行
+
+建议使用 Node.js 24 和 npm。仓库已包含浏览器所需的模型，无需注册或配置密钥。
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open http://localhost:3016. To build the static site, run `npm run build`; the output is in `dist/`.
+打开 [运动播放器](http://localhost:3016/) 或 [全身图谱](http://localhost:3016/#atlas)。运行 `npm run build` 生成 `dist/`，部署时将其作为静态站点根目录。也可用仓库中的 `vercel.json` 部署到 Vercel。
 
-## Validate
+## 验证
 
 ```sh
 npm run check
 node scripts/validate-atlas.mjs
 node scripts/validate-interactions.mjs
+node scripts/validate-motion.mjs
 npm run build
 ```
 
-Validation covers mesh buffers, names and concept membership, nonoverlapping exploded layouts at desktop and mobile aspect ratios, search and inspection contracts, and tap-versus-drag handling. Browser interaction checks have exercised selection, system controls, search, isolation, rotation, and 390×844, 320×568, and 844×390 layouts. Phone controls stay clear of the exploded inventory, and isolated structures fit the space above or beside the detail panel. Physical-device performance and real multitouch hardware have not been tested.
+检查覆盖模型数据、搜索与触控交互、运动方向、中立位衔接、关节连接及肌肉学习链接。
 
-## Anatomy data
+## 数据来源与使用范围
 
-The current viewer uses **BodyParts3D 4.0**, an adult male reference anatomy, licensed **CC BY 4.0**. It does not represent every human structure or variation. Individual source meshes are distinct from named concepts, which may group multiple meshes. Descriptions distinguish general system context from individual organ explanations.
+**BodyParts3D 4.0** 为成年男性参考模型，不能覆盖所有结构及个体差异。浏览器版包含约 229 万个三角面，压缩几何数据约 33 MB。转轴与肌肉形变为教学近似，颜色表示示例动作中的功能角色，不能用于推断实际肌电、受力或临床活动度。
 
-Geometry is simplified for browser performance while retaining every source mesh. The packaged model contains 2,288,268 triangles and downloads approximately 33 MB of compressed geometry. Full credits, source links, and adaptation details are in [ATTRIBUTION.md](public/ATTRIBUTION.md).
+## 重新生成模型（可选）
 
-This is an educational explorer, not a diagnostic or surgical tool.
+从[数据来源说明](public/ATTRIBUTION.md)获取原始 OBJ 及元数据，准备概念和显示系统映射后，依次运行 `scripts/convert-anatomy.py`、`node scripts/optimize-anatomy.mjs` 和 `node scripts/compress-models.mjs`。简化时每个结构采用 0.2% 的相对误差限制。
 
-## How it works
+## 许可与致谢
 
-Geometry is merged into batches. Per-structure GPU textures control translation, visibility, and selection, while component geometry supports accurate picking. Exploded layouts pack only the visible pieces. Rendering updates when the scene changes; orbit controls remain responsive without thousands of separate draw calls.
-
-The optional WebMCP tools expose anatomy search and inspection in compatible browsers. The visible interface works without them.
-
-## Rebuilding geometry
-
-The repository includes browser-ready geometry. Rebuilding it is optional: obtain the official BodyParts3D OBJ archive and English metadata tables, prepare the joined concepts and display-system mappings, run `scripts/convert-anatomy.py`, then `node scripts/optimize-anatomy.mjs` and `node scripts/compress-models.mjs`. Simplification uses a 0.2% relative error limit per structure.
-
-## Deploy
-
-Import this repository into Vercel as a Vite project. The included `vercel.json` configures `npm ci`, `npm run build`, and the `dist` output directory. It can also be served by a static host.
-
-## License
-
-Original application code is released under the [MIT License](LICENSE). **The anatomy data has its own CC BY 4.0 license**; preserve the attribution when redistributing it. Third-party dependencies retain their respective licenses.
-
-Issues and pull requests are welcome. Please include reproduction steps and browser/device details for interaction problems.
+- 应用代码沿用 [MIT 许可证](LICENSE)，保留原作者 ashemag 的版权声明。
+- BodyParts3D，© The Database Center for Life Science，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授权。再分发时请保留[署名与改编说明](public/ATTRIBUTION.md)。第三方依赖遵循各自的许可证。

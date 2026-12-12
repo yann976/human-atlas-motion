@@ -1,0 +1,238 @@
+import * as T from 'three';
+import type {Joint,PartSpec} from './motion-data';
+import {joints} from './motion-data.ts';
+import {discs,extensorWeight,type Pose} from './motion-rig.ts';
+import type {Models} from './motion-view';
+
+// Use triangle distance rather than the nearest mesh vertex: decimated long
+// bones have sparse vertices even where a tendon touches a large flat face.
+type Tree={box:T.Box3;faces:T.Triangle[];children?:[Tree,Tree]};
+function build(faces:T.Triangle[]):Tree{
+ const box=new T.Box3();
+ for(const f of faces)box.expandByPoint(f.a).expandByPoint(f.b).expandByPoint(f.c);
+ if(faces.length<14)return {box,faces};
+ const s=box.getSize(new T.Vector3());
+ const k=s.x>s.y&&s.x>s.z?'x':s.y>s.z?'y':'z';
+ const centre=(f:T.Triangle)=>f.a[k]+f.b[k]+f.c[k];
+ faces.sort((a,b)=>centre(a)-centre(b));
+ const mid=faces.length>>1;
+ return {box,faces:[],children:[build(faces.slice(0,mid)),build(faces.slice(mid))]};
+}
+const closest=new T.Vector3();
+function distance(tree:Tree,p:T.Vector3,best=Infinity):number{
+ if(tree.box.distanceToPoint(p)>=best)return best;
+ if(tree.children){
+  const [a,b]=tree.children;
+  return a.box.distanceToPoint(p)<b.box.distanceToPoint(p)
+   ?distance(b,p,distance(a,p,best)):distance(a,p,distance(b,p,best));
+ }
+ for(const f of tree.faces)best=Math.min(best,f.closestPointToPoint(p,closest).distanceTo(p));
+ return best;
+}
+function surfaces(parts:PartSpec[],models:Models){
+ const groups=new Map<string,T.Triangle[]>();
+ for(const part of parts){
+  if(part.roles[0]!=='骨骼')continue;
+  part.ids.forEach((id,i)=>{
+   const key=part.drivers![i]??part.drivers![0];
+   const list=groups.get(key)??[];
+   const g=models.get(id)!,pos=g.getAttribute('position'),index=g.getIndex()!.array;
+   const v=Array.from({length:pos.count},(_,j)=>new T.Vector3().fromBufferAttribute(pos,j));
+   for(let j=0;j<index.length;j+=3)list.push(new T.Triangle(v[index[j]],v[index[j+1]],v[index[j+2]]));
+   groups.set(key,list);
+  });
+ }
+ return new Map(Array.from(groups,([key,list])=>[key,build(list)]));
+}
+interface Influence {a:string;b:string;weight:number}
+function spineWeights(levels:number[][],y:number):Influence{
+ const height=y*1000;
+ const next=levels.findIndex(([v])=>v>=height);
+ if(next===-1)return {a:`s${levels.length-1}`,b:'base',weight:0};
+ const base=next?levels[next-1][0]:levels[0][0]-25;
+ return {a:next?`s${next-1}`:'base',b:`s${next}`,weight:T.MathUtils.smoothstep(height,base,levels[next][0])};
+}
+function influence(trees:Map<string,Tree>,drivers:string[],point:T.Vector3):Influence{
+ let first=Infinity,second=Infinity,a='base',b='base';
+ for(const key of drivers){
+  const d=distance(trees.get(key)!,point,second);
+  if(d<first){second=first;b=a;first=d;a=key;}
+  else if(d<second){second=d;b=key;}
+ }
+ // Preserve attachment zones. Blend only free muscle tissue between bones.
+ const weight=first<.001||!Number.isFinite(second)?0:first**2/(first**2+second**2);
+ return {a,b,weight};
+}
+
+// Diffuse free weights along the surface rather than across nearby folds.
+// Vertices at the attachment itself remain pinned throughout smoothing.
+function smooth(skin:Influence[],drivers:string[],indices:ArrayLike<number>){
+ const values=skin.map(s=>s.b===drivers[1]?s.weight:1-s.weight);
+ const fixed=skin.map(s=>s.weight===0);
+ const neighbours=skin.map(()=>new Set<number>());
+ for(let i=0;i<indices.length;i++){
+  const a=indices[i],b=indices[i%3===2?i-2:i+1];
+  neighbours[a].add(b);neighbours[b].add(a);
+ }
+ for(let pass=0;pass<12;pass++){
+  for(let i=0;i<values.length;i++){
+   if(fixed[i]||!neighbours[i].size)continue;
+   let total=0;
+   for(const j of neighbours[i])total+=values[j];
+   values[i]=.4*values[i]+.6*total/neighbours[i].size;
+  }
+ }
+ skin.forEach((s,i)=>{s.a=drivers[0];s.b=drivers[1];s.weight=values[i];});
+}
+
+// BodyParts3D packages the hand intrinsics in three sets. Reconnect duplicate
+// seam vertices for component detection only, preserving the original faces.
+const handCache=new WeakMap<T.BufferGeometry,T.BufferGeometry[]>();
+function handComponents(source:T.BufferGeometry,id:string){
+ const cached=handCache.get(source);
+ if(cached)return cached;
+ const v=source.getAttribute('position'),faces=source.index!.array;
+ const parent=Array.from({length:v.count},(_,i)=>i),seen=new Map<string,number>();
+ const root=(i:number):number=>parent[i]===i?i:parent[i]=root(parent[i]);
+ for(let i=0;i<v.count;i++){
+  const key=`${v.getX(i)},${v.getY(i)},${v.getZ(i)}`;
+  parent[i]=seen.get(key)??i;seen.set(key,parent[i]);
+ }
+ for(let i=0;i<faces.length;i++)parent[root(faces[i])]=root(faces[i-i%3]);
+ const groups=new Map<number,number[]>();
+ for(let i=0;i<faces.length;i++){
+  const key=root(faces[i]);
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key)!.push(faces[i]);
+ }
+ // The largest connected bellies are ordered from radial to ulnar. Tiny
+ // detached fragments (including tendon tips) follow the nearest belly.
+ const count=id==='FJ1511'?3:4;
+ const clusters=[...groups.values()].map(indices=>{
+  const box=new T.Box3();
+  for(const i of indices)box.expandByPoint(new T.Vector3().fromBufferAttribute(v,i));
+  return {indices,box,centre:box.getCenter(new T.Vector3())};
+ }).sort((a,b)=>b.indices.length-a.indices.length);
+ const main=clusters.slice(0,count).sort((a,b)=>a.centre.x-b.centre.x);
+ for(const fragment of clusters.slice(count)){
+  const nearest=main.reduce((a,b)=>a.box.distanceToPoint(fragment.centre)<b.box.distanceToPoint(fragment.centre)?a:b);
+  nearest.indices.push(...fragment.indices);
+ }
+ const result=main.map(({indices})=>{
+  const map=new Map<number,number>(),xyz:number[]=[];
+  const index=indices.map(i=>{
+   if(!map.has(i)){map.set(i,map.size);xyz.push(v.getX(i),v.getY(i),v.getZ(i));}
+   return map.get(i)!;
+  });
+  return new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(xyz,3)).setIndex(index);
+ });
+ handCache.set(source,result);
+ return result;
+}
+export function rigParts(joint:Joint,parts:PartSpec[],models:Models){
+ const levels=discs[joint];
+ const trees=levels?new Map<string,Tree>():surfaces(parts,models);
+ return parts.flatMap(part=>part.ids.map((id,i)=>{
+  const original=models.get(id)!;
+  const source=part.bundle===undefined?original:handComponents(original,id)[part.bundle];
+  const rest=source.getAttribute('position');
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',rest.clone());
+  geometry.setIndex(source.index!.clone());
+  geometry.computeVertexNormals();
+  const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({roughness:.72}));
+  const drivers=joint==='骨盆'&&part.drivers!.length>1?[id.endsWith('M')?'left':'right','pelvis']:part.drivers!;
+  const calf=/^(跟腱|比目鱼肌|腓肠肌|跖肌)/.test(part.name);
+  const upperArm=/^肱[二三]头肌/.test(part.name);
+  const acrossKnee=joint==='髋关节'&&/^(股直肌|股二头肌|半腱肌|半膜肌|缝匠肌|股薄肌|髂胫束)/.test(part.name);
+  const rigid=part.roles[0]==='骨骼';
+  const p=new T.Vector3(),q=new T.Vector3();
+  const skin=rigid?[]:Array.from({length:rest.count},(_,j)=>{
+   p.fromBufferAttribute(rest,j);
+   if(joint==='胸廓'){
+    const rib=p.x<0?'ribR':'ribL';
+    if(part.name!=='膈肌')return {a:rib,b:'breast',weight:0};
+    const medial=1-T.MathUtils.smoothstep(Math.abs(p.x),.048,.12);
+    const dome=T.MathUtils.smoothstep(p.y,1.13,1.26)*medial;
+    return {a:p.z<-.03?'base':rib,b:'dome',weight:dome};
+   }
+   if(part.name==='前锯肌'){
+    // At the medial scapular border the rib cage is also in direct contact.
+    // Distinguish the posterior insertion from anterior rib origins.
+    return {a:'base',b:'blade',weight:1-T.MathUtils.smoothstep(p.z,-.079,-.014)};
+   }
+   if(calf){
+    // Both sides of their shared aponeurosis must have the same motion.
+    // Only the calcaneal end is rigid with the foot, not the whole tendon.
+    return {a:'foot',b:'base',weight:T.MathUtils.smoothstep(p.y,.052,.163)};
+   }
+   if(joint==='肩关节'&&upperArm){
+    if(p.y<1.19)return {a:'fore',b:'arm',weight:T.MathUtils.smoothstep(p.y,part.name.startsWith('肱三头肌')?1.115:1.085,1.19)};
+    return {a:'arm',b:'blade',weight:id==='FJ1477'||id==='FJ1480'?0:T.MathUtils.smoothstep(p.y,1.29,1.38)};
+   }
+   if(part.name==='髂胫束'||part.name==='阔筋膜张肌'){
+    return {a:'thigh',b:'base',weight:T.MathUtils.smoothstep(p.y,.84,.98)};
+   }
+   if(acrossKnee){
+    const end=part.name==='缝匠肌'?.964:part.name==='股直肌'?.93:.828;
+    return {a:'thigh',b:'base',weight:id==='FJ1444'?0:T.MathUtils.smoothstep(p.y,end-.19,end)};
+   }
+   if((['手指','拇指'].includes(joint)&&p.y>.883)||(joint==='足趾'&&p.y>.08))return {a:'base',b:drivers[1],weight:0};
+   return levels?spineWeights(levels,p.y):influence(trees,drivers,p);
+  });
+  if(!rigid&&joint!=='胸廓'&&drivers.length===2&&!calf&&!upperArm&&!acrossKnee&&part.name!=='阔筋膜张肌'){
+   smooth(skin,drivers,source.index!.array);
+  }
+  const position=geometry.getAttribute('position');
+  // In the flexed-knee hip rotation demonstration, pre-pose the distal
+  // attachments in the thigh frame before applying the hip transform.
+  const kneeBinding=part.name==='髂胫束'?[.44,.55] as [number,number]:
+   acrossKnee?joints.膝关节.parts.find(t=>t.ids.includes(id))?.binding:undefined;
+  const knee=joints.膝关节;
+  const flexed=kneeBinding?Array.from({length:rest.count},(_,j)=>{
+   const v=new T.Vector3().fromBufferAttribute(rest,j);
+   const w=kneeBinding==='quadriceps'?extensorWeight(v.y):Array.isArray(kneeBinding)?1-T.MathUtils.smoothstep(v.y,...kneeBinding):0;
+   return v.sub(knee.pivot).applyAxisAngle(knee.axis,T.MathUtils.degToRad(85)*w).add(knee.pivot);
+  }):null;
+  const centre=joints[joint].pivot;
+  const blendRotation=joint==='肩关节'||joint==='髋关节'||joint==='前臂';
+  const mix=new T.Quaternion(),offset=new T.Vector3();
+  function apply(pose:Pose){
+   if(rigid){
+    mesh.matrixAutoUpdate=false;
+    mesh.matrix.copy(pose[drivers[i]??drivers[0]]);
+    mesh.matrixWorldNeedsUpdate=true;
+    return;
+   }
+   const rotations:Record<string,T.Quaternion>={},centres:Record<string,T.Vector3>={};
+   const kneeBent=flexed&&!pose.shin.equals(pose.thigh);
+   if(blendRotation)for(const [key,m] of Object.entries(pose)){
+    rotations[key]=new T.Quaternion().setFromRotationMatrix(m);
+    centres[key]=centre.clone().applyMatrix4(m);
+   }
+   for(let j=0;j<skin.length;j++){
+    const {a,b,weight}=skin[j];
+    p.fromBufferAttribute(rest,j);
+    if(flexed&&p.y<=.63){
+     if(kneeBent)p.copy(flexed[j]);
+     p.applyMatrix4(pose.thigh);
+     position.setXYZ(j,p.x,p.y,p.z);
+     continue;
+    }
+    if(blendRotation&&weight&&a!=='fore'){
+     // Linear position blending collapses tissue when the arm goes overhead.
+     mix.slerpQuaternions(rotations[a],rotations[b],weight);
+     p.sub(centre).applyQuaternion(mix).add(offset.lerpVectors(centres[a],centres[b],weight));
+    }else{
+     if(weight)q.copy(p).applyMatrix4(pose[b]);
+     p.applyMatrix4(pose[a]);
+     if(weight)p.lerp(q,weight);
+    }
+    position.setXYZ(j,p.x,p.y,p.z);
+   }
+   position.needsUpdate=true;
+   geometry.computeVertexNormals();geometry.computeBoundingSphere();
+  }
+  return {mesh,part,apply};
+ }));
+}

@@ -1,0 +1,141 @@
+.studio .top-actions button.motion-entry,.detail-sheet button.motion-entry {
+ background:#126462;color:white;border-radius:10px;font-size:13px;cursor:pointer;
+ padding:10px;width:auto;height:auto;white-space:nowrap;flex-shrink:0;
+}
+dialog.motion[open] {
+ --teal:#126762;--muted:#637778;--line:#e0e8e7;
+ position:fixed;inset:0;width:100%;height:100dvh;max-width:none;max-height:none;
+ margin:0;padding:0;border:0;background:white;color:#213d40;display:grid;
+ grid-template-columns:clamp(212px,18vw,256px) minmax(0,1fr) clamp(305px,24vw,370px);
+ grid-template-rows:60px minmax(0,1fr);overflow:hidden;
+ font:14px/1.6 system-ui,sans-serif;letter-spacing:normal;
+}
+.motion :is(button,a,select) {display:inline-flex;align-items:center;justify-content:center;gap:5px;cursor:pointer;border-radius:9px;min-height:34px;padding:5px 9px;color:inherit;background:transparent;font-size:14px;white-space:nowrap;text-decoration:none}
+.motion button:disabled {opacity:.4;cursor:default}
+.motion :is(button,a):hover {background:#f0f5f4}
+.motion button[aria-pressed=true],.motion button[aria-current=true],.motion .chosen {background:#e1f3ee;color:var(--teal);font-weight:600}
+.motion :is(input,button,select):focus-visible {outline:2px solid #228c84;outline-offset:1px}
+.motion input[type=range] {min-width:0;cursor:pointer;accent-color:var(--teal);height:30px}
+.motion .m-header,.m-heading,.m-toolbar,.m-tools,.m-parts h3 {display:flex;align-items:center;justify-content:space-between}
+.motion .m-header {grid-column:1/-1;border-bottom:1px solid var(--line);padding:0 22px}
+.m-header strong {display:flex;gap:10px;align-items:center;font-size:18px;color:var(--teal)}
+.motion .m-header a {border:1px solid var(--line);padding-inline:14px}
+.m-nav,.m-parts {overflow:auto;scrollbar-width:thin;scrollbar-color:#c7d7d5 transparent;padding:18px 16px 24px}
+.m-nav {border-right:1px solid var(--line)}
+.m-parts {border-left:1px solid var(--line)}
+.m-heading {font-size:17px;font-weight:650;margin-bottom:14px}
+.motion h3 {font-size:13px;color:var(--muted);margin:15px 0 6px;font-weight:500}
+.motion small,.motion p,.m-info,.motion footer {font-size:12px;color:var(--muted)}
+.motion p {margin:10px 0}
+.m-nav input {width:100%;padding:9px 10px;border-radius:8px;background:#f1f5f4;font-size:13px}
+.motion .m-nav section button {width:100%;justify-content:space-between;min-height:36px;padding-inline:6px;white-space:normal;text-align:left;line-height:1.35}
+.motion .m-nav button small {flex:none;white-space:nowrap}
+.motion .m-study {font-size:12px;border-block-start:1px solid var(--line);padding:7px 0;color:#36585a}
+.motion .m-study summary {cursor:pointer;color:var(--teal);font-weight:600}
+.motion .m-study details {padding:4px 0}
+.motion .m-study details summary {font-weight:400}
+.motion .m-condition {display:flex;gap:4px;margin:5px 0}
+.motion .m-condition button {font-size:12px;border:1px solid var(--line);flex:auto}
+.m-scale {display:flex;align-items:center;justify-content:space-between;gap:5px;font-size:12px;color:var(--muted);text-align:center}
+.motion .m-scale :is(select,button) {min-height:29px;font-size:12px;padding:3px 7px;border:1px solid var(--line);flex:none}
+.m-nav button small {color:#788b8b;font-size:11px}
+.m-nav button small.m-ready {color:var(--teal);background:#e3f4ef;padding:1px 5px;border-radius:6px;font-weight:600}
+.m-nav section~.m-empty {display:none}
+.m-actions,.m-tools,.m-controls,.m-timeline,.m-selection,.m-toolbar>div {display:flex;align-items:center;gap:6px}
+.m-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-radius:11px;background:#edf3f2;padding:4px;gap:3px}
+.motion .m-actions button {flex:1;min-height:37px;white-space:normal;line-height:1.3;padding-inline:4px}
+.motion .m-actions button[aria-pressed=true],.motion .m-play,.motion .m-play:hover {background:var(--teal);color:white}
+.m-tools {position:sticky;top:-18px;background:white;padding:10px 0;border-block:1px solid var(--line);z-index:1}
+.motion .m-tools button {border:1px solid var(--line);font-size:13px;flex:auto;padding:5px}
+.m-parts h3 {color:#2b4144;font-size:15px;font-weight:600}
+.m-parts h3 small {font-weight:400}
+.m-part {display:grid;grid-template-columns:minmax(0,1fr) 24% 32px;align-items:center;min-height:43px;border-radius:8px;gap:3px}
+.motion .m-part button {padding:4px;min-height:39px;font-size:13px}
+.motion button.m-name {justify-content:flex-start;text-align:left;gap:6px}
+.m-name i {width:9px;height:9px;border-radius:50%;flex:none}
+.m-name small {font-size:11px}
+.motion .m-part .m-name {white-space:normal;line-height:1.35;min-width:0}
+.motion .m-selection .m-guide-button {min-width:0;white-space:normal;line-height:1.25}
+.m-name small {white-space:nowrap}
+.m-stage {background:radial-gradient(ellipse at 50% 38%,#fff 0%,#edf3f2 80%);display:grid;grid-template-rows:auto minmax(0,1fr) auto auto auto;padding:16px;min-width:0;min-height:0}
+.m-toolbar strong {font-size:16px;line-height:1.3}
+.m-toolbar>div {background:white;padding:3px;border-radius:12px;gap:1px;box-shadow:0 2px 8px #203d4010}
+.motion .m-toolbar button {font-size:13px;padding-inline:8px}
+.m-model {position:relative;min-height:0;min-width:0;display:grid;place-items:center}
+.m-model canvas {position:absolute;inset:0;touch-action:none;cursor:grab}
+.m-info,.m-controls {display:flex;align-items:center;justify-content:center}
+.m-info {height:56px;text-align:center}
+.m-selection {background:white;border-radius:10px;padding:4px 8px;color:#204c4a;box-shadow:0 2px 12px #203d4012;max-width:100%}
+.m-selection strong {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.motion .m-selection button {font-size:13px;padding:5px 7px}
+.motion .m-guide-button {font-weight:650;color:var(--teal);padding-inline:3px}
+.m-guide {font-size:12px;line-height:1.6;color:#315655;background:#f0f7f5;padding:10px 12px;margin:0 0 12px;border-radius:10px}
+.m-guide strong {font-size:14px;color:var(--teal)}
+.motion .m-guide p {font-size:13px;margin:6px 0;color:#284746}
+.m-guide dl {margin:6px 0}
+.m-guide dl>div {display:flex;gap:8px}
+.m-guide dt {flex:none;color:var(--muted)}
+.motion .m-guide button {font-size:12px;min-height:28px;padding:3px 6px;background:white;color:var(--teal);margin:2px}
+.motion .m-guide button[aria-current=true] {background:var(--teal);color:white}
+.m-player {width:min(570px,100%);margin:auto;background:white;border:1px solid var(--line);border-radius:16px;padding:10px 18px;box-shadow:0 4px 18px #203d4008}
+.m-timeline {gap:10px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.m-track {position:relative;flex:1;min-width:0;display:flex}
+.m-track i {position:absolute;top:-3px;bottom:-3px;width:2px;background:#b46a24;pointer-events:none}
+.m-track input {width:100%;margin:0}
+.m-timeline:has(.m-track i) output {min-width:5.4em}
+.m-timeline output {font-size:17px;color:var(--teal);font-weight:600;min-width:43px;text-align:right}
+.m-timeline :is(span,output) {white-space:nowrap}
+.m-controls {margin-top:5px;gap:10px}
+.motion .m-controls select {border:1px solid var(--line);padding:4px}
+.motion .m-play {width:40px;height:40px;border-radius:50%}
+.motion footer {text-align:center;font-size:11px;margin-top:10px}
+.m-planned {grid-column:2/-1;text-align:center;background:#f2f6f5;padding:12vh 16px 16px;overflow:auto}
+.motion .m-planned h2 {font-size:24px;font-weight:650}
+.m-planned div {display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin:20px auto;max-width:460px}
+.m-planned span,.motion .m-planned button {padding:9px 16px;background:white;border-radius:10px}
+.motion .m-planned button {margin:4px;color:var(--teal)}
+.motion .m-mobile,.motion .m-shade {display:none}
+@media(max-width:960px),(max-height:520px) {
+ dialog.motion[open] {grid-template-columns:minmax(0,1fr);grid-template-rows:52px minmax(0,1fr)}
+ .motion .m-mobile {display:flex}
+ .motion button.m-summary {position:absolute;z-index:1;bottom:1px;max-width:100%;white-space:normal;line-height:1.4;background:#fffffff0;font-size:12px;text-align:left;color:var(--teal);box-shadow:0 2px 6px #1538380c}
+ .motion .m-controls button,.motion .m-controls select {padding-inline:5px;font-size:12px}
+ .motion .m-header {padding:0 10px}
+ .m-header strong {font-size:15px;gap:5px}
+ .motion .m-header a {border:0;padding:4px;font-size:13px}
+ .m-nav,.m-parts {display:none}
+ .motion .m-shade {display:block;position:absolute;inset:0;background:#172c3444;border-radius:0;z-index:4}
+ .m-nav.open,.m-parts.open {display:block;position:absolute;top:0;bottom:0;z-index:5;background:white;width:min(345px,94%);box-shadow:0 0 20px #172c3420}
+ .m-nav {left:0}.m-parts {right:0}
+ .m-stage {grid-template-rows:auto minmax(0,1fr) auto auto auto auto;padding:8px 12px max(8px,env(safe-area-inset-bottom))}
+ .m-toolbar strong {font-size:14px}
+ .motion .m-toolbar button {font-size:12px;padding:4px 6px}
+ .m-quick {gap:8px;align-items:center;margin-bottom:8px}
+ .m-quick>.m-actions {flex:1;background:#dfe9e7}
+ .motion .m-quick select {flex:1;background:#126762;color:white;height:44px;padding-inline:16px}
+ .motion .m-toolbar strong {white-space:normal;line-height:1.3}
+ .motion .m-quick>button {background:white;height:44px;padding-inline:14px}
+ .m-selection {gap:1px;padding-inline:4px}.motion .m-selection button {padding:3px;font-size:12px}
+ .motion .m-selection .m-guide-button {min-width:0;white-space:normal;line-height:1.2}
+ .m-player {padding:6px 12px}
+ .m-timeline {gap:5px;font-size:11px}
+ .m-timeline output {font-size:13px}
+ .m-controls {gap:4px;margin:0}
+ .m-info {height:48px;font-size:11px}
+ .m-planned {grid-column:1}
+ .motion footer {margin-top:5px;font-size:10px}
+ .motion .m-nav section button,.motion .m-part button {min-height:44px}
+}
+@media(max-height:520px) and (orientation:landscape) {
+ dialog.motion[open] {grid-template-rows:42px minmax(0,1fr)}
+ .m-stage {grid-template-columns:minmax(0,1fr) 285px;grid-template-rows:auto auto auto auto;align-content:center;gap:4px}
+ .m-model {grid-area:1/1/5/2;height:calc(100dvh - 64px)}
+ .m-stage footer {display:none}
+ .m-quick {margin:0}
+}
+@media(max-width:360px),(max-height:520px) {
+ .motion .m-controls {gap:2px}
+ .motion .m-controls button,.motion .m-controls select {padding-inline:3px;font-size:11px}
+ .motion .m-selection button {padding-inline:2px;font-size:11px}
+ .m-selection strong {font-size:11px}
+}
