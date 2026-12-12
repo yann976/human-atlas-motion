@@ -6,6 +6,7 @@ import {motionRange} from './motion-range';
 import {landmarks,muscleFunction} from './muscle-guide';
 import {createView,opacityFor,type Models,type Visibility} from './motion-view';
 import './motion.css';
+import {Credits} from './credits';
 
 interface Props {models:Models|null;error:string;progress:number;initial:Joint;study?:Link}
 type Drawer='regions'|'parts'|null;
@@ -21,6 +22,7 @@ function readingLink(item:typeof reading[number],move:string):Link{
 
 export function Motion({initial,study,...props}:Props){
  const dialog=useRef<HTMLDialogElement>(null);
+ const credits=useRef<HTMLDialogElement>(null);
  const [region,setRegion]=useState(initial);
  const [drawer,setDrawer]=useState<Drawer>(null);
  const [query,setQuery]=useState('');
@@ -43,8 +45,17 @@ export function Motion({initial,study,...props}:Props){
   <header className="m-header">
    <strong><Activity size={22}/>运动解剖</strong>
    <button className="m-mobile" onClick={()=>setDrawer('regions')}><List size={17}/>{region}</button>
-   <a href="#atlas">全身图谱 <ChevronRight size={15}/></a>
+   <div className="m-links">
+    <button aria-label="关于与致谢" onClick={()=>credits.current?.showModal()}>关于</button>
+    <a href="#atlas">全身图谱 <ChevronRight size={15}/></a>
+   </div>
   </header>
+  <dialog className="m-credits" ref={credits} aria-labelledby="credits-title" onCancel={e=>e.stopPropagation()}>
+   <div className="m-heading"><h2 id="credits-title">关于与致谢</h2>
+    <button aria-label="关闭关于与致谢" onClick={()=>credits.current?.close()}><X size={18}/></button>
+   </div>
+   <Credits/>
+  </dialog>
   {drawer&&<button className="m-shade" aria-label="关闭面板" onClick={()=>setDrawer(null)}/>}
   <nav className={`m-nav ${drawer==='regions'?'open':''}`}>
    <div className="m-heading">身体部位<button className="m-mobile" aria-label="关闭部位" onClick={()=>setDrawer(null)}><X/></button></div>

@@ -12,6 +12,12 @@
 
 第一次使用可以搜索「肩胛下肌」，打开「轨迹」，观察前臂从外旋位经过中立位转向腹部。更多示例见[运动解剖使用说明](运动解剖.md)。
 
+## 下载与维护
+
+- [下载最新发布版](https://github.com/yann976/human-atlas-motion/releases/latest) · [更新日志](CHANGELOG.md)
+- 下载发布页的 `web.zip` 结尾的文件并解压。在解压目录运行 `python3 -m http.server 8080 --bind 127.0.0.1`，访问 <http://127.0.0.1:8080/>。请通过本地服务器加载模型，不要直接双击网页文件。
+- 本仓库独立维护，保留上游历史。每周检查原项目更新，通过 Issue 提醒维护者审阅。详见[上游同步说明](UPSTREAM.md)。
+
 ## 本地运行
 
 建议使用 Node.js 24 和 npm。仓库已包含浏览器所需的模型，无需注册或配置密钥。
@@ -45,5 +51,6 @@ npm run build
 
 ## 许可与致谢
 
-- 应用代码沿用 [MIT 许可证](LICENSE)，保留原作者 ashemag 的版权声明。
+- 应用代码沿用 [MIT 许可证](LICENSE)。原始代码 © 2026 ashemag，修改和新增部分 © 2026 yann976。
 - BodyParts3D，© The Database Center for Life Science，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授权。再分发时请保留[署名与改编说明](public/ATTRIBUTION.md)。第三方依赖遵循各自的许可证。
+- 在播放器顶部点「关于」，或在全身图谱点信息按钮查看来源。部署与再分发时请保留构建目录中的 `LICENSE` 和 `ATTRIBUTION.md`。
