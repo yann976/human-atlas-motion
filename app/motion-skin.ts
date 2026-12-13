@@ -3,6 +3,7 @@ import type {Joint,PartSpec} from './motion-data';
 import {joints} from './motion-data.ts';
 import {discs,extensorWeight,type Pose} from './motion-rig.ts';
 import type {Models} from './motion-view';
+import {withThoracicOrigins} from './neck-reconstruction.ts';
 
 // Use triangle distance rather than the nearest mesh vertex: decimated long
 // bones have sparse vertices even where a tendon touches a large flat face.
@@ -45,6 +46,7 @@ function surfaces(parts:PartSpec[],models:Models){
  return new Map(Array.from(groups,([key,list])=>[key,build(list)]));
 }
 interface Influence {a:string;b:string;weight:number}
+const columnLevels=[...discs.躯干,...discs.颈部];
 function spineWeights(levels:number[][],y:number):Influence{
  const height=y*1000;
  const next=levels.findIndex(([v])=>v>=height);
@@ -129,12 +131,14 @@ function handComponents(source:T.BufferGeometry,id:string){
  handCache.set(source,result);
  return result;
 }
-export function rigParts(joint:Joint,parts:PartSpec[],models:Models){
+export function rigParts(joint:Joint,parts:PartSpec[],models:Models,linked=false){
  const levels=discs[joint];
  const trees=levels?new Map<string,Tree>():surfaces(parts,models);
  return parts.flatMap(part=>part.ids.map((id,i)=>{
   const original=models.get(id)!;
-  const source=part.bundle===undefined?original:handComponents(original,id)[part.bundle];
+  const reconstructed=joint==='颈部'&&(id==='FJ1538'||id==='FJ1538M');
+  const source=reconstructed?withThoracicOrigins(original,id.endsWith('M')):
+   part.bundle===undefined?original:handComponents(original,id)[part.bundle];
   const rest=source.getAttribute('position');
   const geometry=new T.BufferGeometry();
   geometry.setAttribute('position',rest.clone());
@@ -144,11 +148,20 @@ export function rigParts(joint:Joint,parts:PartSpec[],models:Models){
   const drivers=joint==='骨盆'&&part.drivers!.length>1?[id.endsWith('M')?'left':'right','pelvis']:part.drivers!;
   const calf=/^(跟腱|比目鱼肌|腓肠肌|跖肌)/.test(part.name);
   const upperArm=/^肱[二三]头肌/.test(part.name);
+  const triceps=part.name.startsWith('肱三头肌');
+  const longHand=joint==='手指'||joint==='拇指'||joint==='腕关节';
+  const humeral=/^(桡侧腕|尺侧腕屈肌肱骨头|掌长肌|指伸肌|小指伸肌)/.test(part.name)||id==='FJ1472'||id==='FJ1475';
+  const ulnar=/^(尺侧腕|指深屈肌|示指伸肌|拇长伸肌|拇长展肌)/.test(part.name);
   const acrossKnee=joint==='髋关节'&&/^(股直肌|股二头肌|半腱肌|半膜肌|缝匠肌|股薄肌|髂胫束)/.test(part.name);
   const rigid=part.roles[0]==='骨骼';
   const p=new T.Vector3(),q=new T.Vector3();
   const skin=rigid?[]:Array.from({length:rest.count},(_,j)=>{
    p.fromBufferAttribute(rest,j);
+   // The first thoracic transverse process rises above the C7 pivot.
+   // Keep all six origins fixed, then blend into the native neck weights.
+   if(reconstructed&&j>=original.getAttribute('position').count&&p.y<1.466){
+    return {a:'base',b:'s0',weight:T.MathUtils.smoothstep(p.y,1.451,1.466)};
+   }
    if(joint==='胸廓'){
     const rib=p.x<0?'ribR':'ribL';
     if(part.name!=='膈肌')return {a:rib,b:'breast',weight:0};
@@ -184,15 +197,22 @@ export function rigParts(joint:Joint,parts:PartSpec[],models:Models){
    smooth(skin,drivers,source.index!.array);
   }
   const position=geometry.getAttribute('position');
+  // With combined trunk and shoulder motion, the thorax is no longer a
+  // rigid parent: each vertebral or rib origin follows its own level.
+  const columnSkin=linked&&!rigid&&(levels||joint==='肩关节'||joint==='肩胛带')?skin.map((_,i)=>{
+   const {a,b,weight}=spineWeights(columnLevels,rest.getY(i));
+   if(rest.getY(i)>1.543)return {a:'column'+(columnLevels.length-1),b:'skull',weight:T.MathUtils.smoothstep(rest.getY(i),1.543,1.558)};
+   const key=(s:string)=>s==='base'?'sacrum':'column'+s.slice(1);
+   return {a:key(a),b:key(b),weight};
+  }):null;
   // In the flexed-knee hip rotation demonstration, pre-pose the distal
   // attachments in the thigh frame before applying the hip transform.
   const kneeBinding=part.name==='髂胫束'?[.44,.55] as [number,number]:
    acrossKnee?joints.膝关节.parts.find(t=>t.ids.includes(id))?.binding:undefined;
   const knee=joints.膝关节;
-  const flexed=kneeBinding?Array.from({length:rest.count},(_,j)=>{
+  const kneeWeights=kneeBinding?Array.from({length:rest.count},(_,j)=>{
    const v=new T.Vector3().fromBufferAttribute(rest,j);
-   const w=kneeBinding==='quadriceps'?extensorWeight(v.y):Array.isArray(kneeBinding)?1-T.MathUtils.smoothstep(v.y,...kneeBinding):0;
-   return v.sub(knee.pivot).applyAxisAngle(knee.axis,T.MathUtils.degToRad(85)*w).add(knee.pivot);
+   return kneeBinding==='quadriceps'?extensorWeight(v.y):Array.isArray(kneeBinding)?1-T.MathUtils.smoothstep(v.y,...kneeBinding):0;
   }):null;
   const centre=joints[joint].pivot;
   const blendRotation=joint==='肩关节'||joint==='髋关节'||joint==='前臂';
@@ -205,7 +225,7 @@ export function rigParts(joint:Joint,parts:PartSpec[],models:Models){
     return;
    }
    const rotations:Record<string,T.Quaternion>={},centres:Record<string,T.Vector3>={};
-   const kneeBent=flexed&&!pose.shin.equals(pose.thigh);
+   const bend=kneeWeights?new T.Quaternion().setFromRotationMatrix(pose.thigh.clone().invert().multiply(pose.shin)):null;
    if(blendRotation)for(const [key,m] of Object.entries(pose)){
     rotations[key]=new T.Quaternion().setFromRotationMatrix(m);
     centres[key]=centre.clone().applyMatrix4(m);
@@ -213,8 +233,60 @@ export function rigParts(joint:Joint,parts:PartSpec[],models:Models){
    for(let j=0;j<skin.length;j++){
     const {a,b,weight}=skin[j];
     p.fromBufferAttribute(rest,j);
-    if(flexed&&p.y<=.63){
-     if(kneeBent)p.copy(flexed[j]);
+    if(pose.sacrum&&columnSkin&&(levels||a==='vertebrae'||a==='base')){
+     const level=columnSkin[j];
+     q.copy(p).applyMatrix4(pose[level.a]);
+     if(level.weight)q.lerp(offset.copy(p).applyMatrix4(pose[level.b]),level.weight);
+     if(!levels&&weight)q.lerp(p.applyMatrix4(pose[b]),weight);
+     position.setXYZ(j,q.x,q.y,q.z);continue;
+    }
+    // A flexed elbow or knee in a linked movement changes the proximal
+    // attachment frame even when only the forearm or ankle is rotating.
+    if(longHand&&pose.ulna&&p.y>.868){
+     const y=p.y;
+     const proximal=humeral?pose.arm:ulnar?pose.ulna:pose.radius;
+     const w=T.MathUtils.smoothstep(y,.898,humeral?1.094:1.035);
+     const origin=q.copy(p).applyMatrix4(proximal);
+     const wrist=joint==='腕关节'?pose.hand:pose.base;
+     const distal=offset.copy(p).applyMatrix4(wrist);
+     p.applyMatrix4(pose.radius).lerp(distal,1-T.MathUtils.smoothstep(y,.868,.9)).lerp(origin,w);
+     position.setXYZ(j,p.x,p.y,p.z);continue;
+    }
+    if(joint==='足趾'&&pose.shin&&p.y>.055){
+     p.lerp(q.copy(p).applyMatrix4(pose.shin),T.MathUtils.smoothstep(p.y,.055,.12));
+     position.setXYZ(j,p.x,p.y,p.z);continue;
+    }
+    if(joint==='肩关节'&&triceps&&pose.ulna&&a==='fore'){
+     q.copy(p).applyMatrix4(pose.arm);
+     p.applyMatrix4(pose.ulna).lerp(q,weight);
+     position.setXYZ(j,p.x,p.y,p.z);continue;
+    }
+    if(joint==='前臂'&&pose.arm&&part.name==='旋前圆肌肱骨头'&&p.y>1.055){
+     const w=T.MathUtils.smoothstep(p.y,1.055,1.12);
+     q.copy(p).applyMatrix4(pose.arm);
+     offset.copy(p).applyMatrix4(pose[b]);
+     p.applyMatrix4(pose[a]).lerp(offset,weight).lerp(q,w);
+     position.setXYZ(j,p.x,p.y,p.z);continue;
+    }
+    if(joint==='前臂'&&pose.arm&&upperArm){
+     if(p.y<1.19){
+      const w=T.MathUtils.smoothstep(p.y,1.085,1.19);
+      q.copy(p).applyMatrix4(pose.arm);
+      p.applyMatrix4(pose.radius).lerp(q,w);
+     }else{
+      const w=T.MathUtils.smoothstep(p.y,1.29,1.38);
+      q.copy(p).applyMatrix4(pose.blade);
+      p.applyMatrix4(pose.arm).lerp(q,w);
+     }
+     position.setXYZ(j,p.x,p.y,p.z);continue;
+    }
+    if(pose.femur&&p.y>.33&&/^(腓肠肌|跖肌)/.test(part.name)){
+     const w=T.MathUtils.smoothstep(p.y,.33,.47);
+     p.lerp(q.copy(p).applyMatrix4(pose.femur),w);
+     position.setXYZ(j,p.x,p.y,p.z);continue;
+    }
+    if(kneeWeights&&bend&&p.y<=.63){
+     p.sub(knee.pivot).applyQuaternion(mix.identity().slerp(bend,kneeWeights[j])).add(knee.pivot);
      p.applyMatrix4(pose.thigh);
      position.setXYZ(j,p.x,p.y,p.z);
      continue;

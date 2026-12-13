@@ -33,12 +33,13 @@ function digits(out:Pose,foot:boolean,name:string,value:number){
  const middle=name.startsWith('中指');
  const spread=middle||name==='外展'||name==='内收';
  const isolated=name.startsWith('掌指')||name.startsWith('跖趾')?0:name.startsWith('近侧')?1:name.startsWith('远侧')?2:-1;
- const extension=foot&&(name==='伸展'||name==='跖趾伸展');
+  const hallux=name.startsWith('拇趾');
+  const extension=foot&&(name==='伸展'||name.endsWith('跖趾伸展'));
  const rows=foot?toeCentres:fingerCentres;
  rows.forEach((row,i)=>{
   const parent=new Matrix4();
   row.forEach(([x,y,z],j)=>{
-   const factor=isolated>=0?Number(j===isolated):name.startsWith('趾间')?[0,1,.6][j]:
+   const factor=hallux?Number(i===0&&j===(name.includes('跖趾')?0:1)):isolated>=0?Number(j===isolated):name.startsWith('趾间')?[0,1,.6][j]:
     foot?[1,.7,.45][j]:[1,1.15,.64][j];
    const axis=foot?new Vector3(1,0,.42):new Vector3(1,(i-1)*.15,0);
    const splay=middle?(i===1?(name.includes('桡')?-1:1):0):foot?[1,0,-.5,-1,-1.4][i]:[-1,0,.65,1.3][i];
@@ -61,7 +62,7 @@ const sc=mm(-16,1395,37),ac=mm(-138,1420,-36);
 // SC carries the lateral clavicle. Rotate the scapula about the transported
 // AC joint, not about the sternum. Partial counter-rotation keeps a shrug
 // predominantly translational. The thorax is fixed in all these views.
-function girdle(out:Pose,lift:number,reach:number,up:number,tilt=0,internal=0){
+export function girdle(out:Pose,lift:number,reach:number,up:number,tilt=0,internal=0){
  out.clavicle=turn(sc,Y,reach).multiply(turn(sc,Z,-lift));
  out.blade=out.clavicle.clone()
   .multiply(turn(ac,Z,lift))
@@ -79,7 +80,9 @@ export function transforms(joint:Joint,index:number,a:number):Pose{
   out.head=index<2?turn(p,X,index?-a:a):out.atlas;
  }else if(joint==='颞下颌关节'){
   const slide=index<2?10*(a/23)**2:a;
-  out.jaw=move(mm(0,-slide*.4,slide)).multiply(turn(p,X,index<2?a:0));
+   const side=index===4?-1:1;
+   out.jaw=index>=4?turn(mm(side*48,1579,-4),Y,side*a*.75):
+    move(mm(0,-slide*.4,slide)).multiply(turn(p,X,index<2?a:0));
  }else if(joint==='胸廓'){
   const volume=index===2?1-a/100:a/100;
   const rise=turn(mm(0,1320,-55),X,-6*volume);
@@ -156,6 +159,13 @@ export function transforms(joint:Joint,index:number,a:number):Pose{
    if(pinky)for(let i=0;i<3;i++)out[`d3_${i}`]=out.pinky.clone().multiply(turn(mm(-230,812,39),X,-a*.45));
   }
  }else if(joint==='拇指'){
+  if(name.startsWith('掌指')||name.startsWith('指间')){
+   const axis=new Vector3(-.58,.34,.74).normalize();
+   out.mc=out.base;
+   out.prox=name.startsWith('掌指')?turn(mm(-305,842,48),axis,a):out.base;
+   out.tip=name.startsWith('指间')?turn(mm(-314,817,61),axis,a):out.prox;
+   return out;
+  }
   const opposition=index===4||index===5;
   out.mc=name==='桡侧外展'?turn(p,new Vector3(0,.46,1),-a):
    opposition?turn(p,Y,a).multiply(turn(p,Z,a*.45)):index>=2?turn(p,X,-a):turn(p,Z,a*.55);
@@ -172,6 +182,7 @@ export function transforms(joint:Joint,index:number,a:number):Pose{
 }
 
 export function viewingDirection(joint:Joint,name:string){
+ if(name.endsWith('侧移'))return new Vector3(0,-.15,1);
  if(joint==='胸廓')return new Vector3(-.7,-.25,1);
  if(name==='环转')return new Vector3(-.65,-1,.24);
  if(joint==='肩胛带'&&name==='后缩')return new Vector3(-.12,.58,-1);

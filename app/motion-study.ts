@@ -13,10 +13,10 @@ const aliases:Record<string,string>={
  足拇收肌斜头:'拇收肌斜头（足）',足拇收肌横头:'拇收肌横头（足）',拇展肌:'拇展肌（足）',
  骨间背侧肌:'骨间背侧肌群（手）',骨间掌侧肌:'骨间掌侧肌群（手）',蚓状肌:'蚓状肌群（手）',
 };
-export const partName=(name:string)=>aliases[name]??name;
+export const partName=(name:string)=>/^[左右]/.test(name)?name[0]+(aliases[name.slice(1)]??name.slice(1)):aliases[name]??name;
 export function partTitle(name:string){
  const label=partName(name);
- return label===name?name:label+(/三角肌|斜方肌/.test(name)?`（${name.slice(3)}）`:'');
+ return label===name?name:label+(/三角肌|斜方肌/.test(name)?`（${name.replace(/^[左右]/,'').slice(3)}）`:'');
 }
 const families=[
  ['大菱形肌','小菱形肌'],['三角肌前束','三角肌中束','三角肌后束'],
@@ -47,6 +47,7 @@ export function linkTitle(joint:Joint,index:number){
 
 const sagittal='矢状面 · 冠状轴',frontal='冠状面 · 矢状轴',transverse='水平面 · 垂直轴';
 function plane(joint:Joint,name:string){
+ if(name.endsWith('侧移'))return '水平面为主 · 双侧髁突不对称运动';
  if(name==='小指对掌')return '多平面 · 第五掌骨屈曲与旋转';
  if(name==='环转')return '多平面连续运动 · 无单一固定轴';
  if(joint==='胸廓')return '膈顶上下移动 · 肋骨斜轴转动';
@@ -71,6 +72,7 @@ function plane(joint:Joint,name:string){
  return sagittal;
 }
 export function measure(joint:Joint,name:string){
+ if(name.endsWith('侧移'))return '下颌前部侧移示意值';
  if(name==='小指对掌')return '第五掌骨掌屈分量';
  if(name==='环转')return '环转进度 · 一周为 100%';
  switch(joint){
@@ -81,8 +83,8 @@ export function measure(joint:Joint,name:string){
   case '肩关节':return name.endsWith('旋')?'肱骨轴向旋转（屈肘位）':name.startsWith('水平')?'从肩高外展位起算的水平转角':'上臂相对胸廓的抬升或后伸角';
   case '前臂':return '以中立位为零点';
   case '手指':return name.includes('指间')?`${name.slice(0,2)}指间关节角`:'掌指关节示范角';
-  case '足趾':return name.startsWith('趾间')?'趾间关节主转角':'跖趾关节示范角';
-  case '拇指':return name.includes('对掌')?'第一掌骨旋转分量':/屈曲|伸展/.test(name)?'拇指掌指关节角':'第一腕掌关节角';
+  case '足趾':return name.includes('趾间')?'趾间关节主转角':'跖趾关节示范角';
+  case '拇指':return name.startsWith('指间')?'拇指指间关节角':name.includes('对掌')?'第一掌骨旋转分量':/屈曲|伸展/.test(name)?'拇指掌指关节角':'第一腕掌关节角';
   case '膝关节':return name.includes('旋')?'屈膝 65° 位的胫骨旋转角':'膝屈曲角（伸直为 0°）';
   case '足部':return name.includes('旋')?'内外翻分量，非三维总角度':'足相对小腿的翻转角';
   case '颈部':case '胸椎':case '腰椎':case '躯干':return '各运动节段的累计转角';
@@ -130,7 +132,7 @@ export const reading=[
  {name:'咬肌',text:'主要上提下颌，浅层纤维也可辅助前伸。',joint:'颞下颌关节',moves:['闭口','前伸']},
  {name:'颞肌',text:'上提下颌，后部近水平的肌纤维还可使下颌后缩。',joint:'颞下颌关节',moves:['闭口','后缩']},
  {name:'翼内肌',text:'双侧收缩上提下颌并辅助前伸，单侧可参与对侧研磨运动。',joint:'颞下颌关节',moves:['闭口','前伸']},
- {name:'翼外肌',text:'两侧下头协同可使髁突向前滑动，参与下颌前伸和张口。上头参与关节盘与髁突协调。',joint:'颞下颌关节',moves:['前伸','张口']},
+  {name:'翼外肌',text:'两侧下头协同可使髁突向前滑动，参与下颌前伸和张口。单侧收缩可使下颌向对侧偏移。上头参与关节盘与髁突协调。',joint:'颞下颌关节',moves:['前伸','张口','右侧移','左侧移']},
  {name:'背阔肌',text:'使上臂后伸、内收和内旋。手固定时可向上牵引躯干，例如引体向上。',joint:'肩关节',moves:['后伸','内收','内旋']},
  {name:'腹直肌',text:'双侧使躯干屈曲，压缩腹腔。胸廓固定时可帮助骨盆后倾。',joint:'躯干',moves:['屈曲']},
  {name:'腹内斜肌',text:'单侧使躯干向同侧旋转、侧屈，双侧参与屈曲。向右转体时右腹内斜肌与左腹外斜肌协同。',joint:'躯干',moves:['右旋转','左旋转','屈曲','右侧屈','左侧屈']},

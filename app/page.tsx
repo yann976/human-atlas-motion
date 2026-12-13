@@ -12,6 +12,7 @@ import AnatomyScene from './scene';
 import {Motion} from './motion';
 import {Credits} from './credits';
 import {atlasGuides} from './atlas-functions';
+import {modelExtent} from './model-extent';
 import {linkTitle,partTitle} from './motion-study';
 import {jointFor,joints,jointFromHash,related,type Joint,type Link} from './motion-data';
 import type {Models} from './motion-view';
@@ -61,6 +62,7 @@ export default function Home(){
  const guides=useMemo(()=>atlas&&atlasGuides(atlas),[atlas]);
  const guide=selected&&guides?.get(selected.id);
  const demos=guide?guide.members?.map(n=>related(n)[0])??related(guide.name):[];
+ const extent=guide&&modelExtent(guide.name);
  const toggle=(id:SystemId)=>{setDetails(false);setState(s=>({...s,selected:[],isolate:false,visible:s.visible.includes(id)?s.visible.filter(x=>x!==id):[...s.visible,id]}));};
  const reset=()=>{setState(s=>({...initial,visible:DEFAULT_VISIBLE,reset:s.reset+1}));setChosen(null);setDetails(false);setPanel(null);};
  const openPanel=(next:'layers'|'search')=>{setDetails(false);setPanel(p=>p===next?null:next);};
@@ -87,7 +89,8 @@ export default function Home(){
   {error&&<div className="loading glass error" role="alert"><p>{error}</p><Button variant="ghost" onClick={()=>location.reload()}>重新加载</Button></div>}
   <Sheet open={details&&selectedParts.length>0} modal={false} disablePointerDismissal onOpenChange={setDetails}><SheetContent initialFocus={detailTitle} className={`detail-sheet glass ${state.isolate?'is-isolated':''}`} showCloseButton={true}><div className="detail-header"><div className="detail-accent" style={{background:system?.color}}/><div className="eyebrow">{system?.name??'ANATOMY'}</div><SheetTitle ref={detailTitle} tabIndex={-1} className="structure-title">{chosen?.name}</SheetTitle></div>
   {guide?<div lang="zh-CN" style={{maxHeight:'28vh',overflow:'auto',fontSize:14,lineHeight:1.65}}>
-   <strong>{partTitle(guide.name)} · 功能</strong> {guide.summary}
+    <strong>{partTitle(guide.name)} · 功能</strong> {guide.summary}
+    {extent&&<div><strong>{extent.label}：</strong>{extent.text}</div>}
    <div>{demos.map(l=><button className="motion-entry" key={`${l.joint}-${l.index}-${l.muscle}`} onClick={()=>openMotion(l.joint,l)}>{guide.members?l.muscle:linkTitle(l.joint,l.index)} →</button>)}</div>
   </div>:linked&&<button className="motion-entry" onClick={()=>openMotion(linked)}>{linked}动作 →</button>}
   <div className="detail-scroll" key={`${chosen?.id}-${state.isolate}`}><SheetDescription className="structure-description">{chosen&&selected?explanation(chosen.name,selected.system):''}</SheetDescription>{chosen&&!EXPLANATIONS[chosen.name.toLowerCase()]&&<span className="context-note">System overview · structure identified from source anatomy</span>}<div className="structure-meta"><span>Atlas reference<strong>{chosen?.id}</strong></span><span>Selected pieces<strong>{state.selected.length.toLocaleString()}</strong></span></div>{selectedParts.length>1&&<div className="member-list"><h3>Included structures</h3>{selectedParts.slice(0,50).map(p=><Button variant="ghost" key={p.id} onClick={()=>choosePart(p.id)}><span>{p.name}</span><ChevronRight size={14}/></Button>)}{selectedParts.length>50&&<p>And {selectedParts.length-50} more modeled pieces.</p>}</div>}<a className="source-link" href="https://lifesciencedb.jp/bp3d/" target="_blank" rel="noreferrer">View anatomical source <ArrowUpRight size={14}/></a></div><div className="detail-actions"><Button className={`primary-action ${state.isolate?'active':''}`} onClick={()=>setState(s=>({...s,isolate:!s.isolate,explode:0}))}><Focus size={18}/>{state.isolate?'Show surrounding anatomy':'Isolate structure'}<ChevronRight size={16}/></Button><Button variant="ghost" className="secondary-action" onClick={()=>{setState(s=>({...s,selected:[],isolate:false}));setDetails(false);}}>Clear selection</Button></div></SheetContent></Sheet>

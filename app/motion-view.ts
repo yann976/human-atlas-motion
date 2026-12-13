@@ -4,7 +4,9 @@ import {colors,joints,type Joint,type PartSpec} from './motion-data.ts';
 import {muscleBorders} from './motion-appearance.ts';
 import {transforms,viewingDirection,patellaRatio,extensorWeight} from './motion-rig.ts';
 import {rigParts} from './motion-skin.ts';
+import {completeAttachments} from './attachment-reconstruction.ts';
 import type {MotionRange} from './motion-range.ts';
+import {courseDirection,courseRig,type CoursePlan} from './course-view.ts';
 
 export type Models=Map<string,T.BufferGeometry>;
 export type Visibility=Record<string,number>;
@@ -82,11 +84,15 @@ function bind(source:T.BufferGeometry,part:PartSpec,joint:Joint){
  return {mesh,part,pose};
 }
 
-export function createRig(models:Models,joint:Joint){
+export function createRig(models:Models,joint:Joint,selected?:Set<PartSpec>){
  const config=joints[joint];
  const standard=joint==='肘关节'||joint==='膝关节';
- const parts=standard?config.parts.flatMap(part=>part.ids.map(id=>bind(models.get(id)!,part,joint)))
-  :rigParts(joint,config.parts,models);
+ const source=selected?config.parts.filter(p=>p.roles[0]==='骨骼'||selected.has(p)||
+  (p.name==='肱二头肌长头'&&[...selected].some(q=>q.name==='肱二头肌短头'))||
+  (p.name==='尺侧腕屈肌肱骨头'&&[...selected].some(q=>q.name==='尺侧腕屈肌尺骨头'))):config.parts;
+ const parts=standard?source.flatMap(part=>part.ids.map(id=>bind(models.get(id)!,part,joint)))
+  :rigParts(joint,source,models,!!selected);
+ const complete=completeAttachments(parts);
  function apply(index:number,angle:number,bonesOnly=false){
   const matrices=standard?null:transforms(joint,index,angle);
   for(const p of parts){
@@ -95,12 +101,13 @@ export function createRig(models:Models,joint:Joint){
    else if(index>=2)p.pose(65,T.MathUtils.degToRad(index===2?angle:-angle));
    else p.pose(angle);
   }
+  if(!bonesOnly)complete();
  }
- return {parts,apply,standard};
+ return {parts,apply,standard,complete};
 }
 
 export interface Preview {name:string;x?:number;y?:number}
-export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:(name:string)=>void,onPreview:(preview?:Preview)=>void){
+export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:(name:string)=>void,onPreview:(preview?:Preview)=>void,plan?:CoursePlan){
  const config=joints[joint];
  const renderer=new T.WebGLRenderer({antialias:true,alpha:true});
   renderer.setPixelRatio(Math.min(devicePixelRatio,matchMedia('(pointer: coarse)').matches?1.5:2));
@@ -111,12 +118,12 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
  const orbit=new OrbitControls(camera,canvas);
  orbit.target.copy(config.target);
  camera.position.copy(orbit.target).add(new T.Vector3(-1,.06,.16));
- orbit.minZoom=.6;orbit.maxZoom=6;
+  orbit.minZoom=.1;orbit.maxZoom=6;
  orbit.update();orbit.saveState();
  const light=new T.DirectionalLight(0xfff8ef,2.25);
  light.position.set(-2,3,4);
  scene.add(new T.HemisphereLight(0xffffff,0xd8dde3,1.6),light);
-  const {parts,apply}=createRig(models,joint);
+  const {parts,apply}=plan?courseRig(models,plan,createRig):createRig(models,joint);
   parts.forEach(({mesh})=>scene.add(mesh));
   const borders=muscleBorders(parts,renderer);
   const reference=new T.MeshBasicMaterial({color:0x426b83,transparent:true,opacity:.21,depthWrite:false});
@@ -206,7 +213,7 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
   function frame(range:MotionRange){
    const index=range.positive;
    const action=config.actions[index];
-   const dir=viewingDirection(joint,action.name).normalize();
+   const dir=plan?courseDirection(plan):viewingDirection(joint,action.name).normalize();
    const right=new T.Vector3().crossVectors(camera.up,dir).normalize(),up=new T.Vector3().crossVectors(dir,right);
    const box=new T.Box3(),p=new T.Vector3();
    const samples=range.circle?16:8;
@@ -217,7 +224,7 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
     apply(pose.index,pose.angle,true);
     for(const {mesh,part} of parts){
      if(part.roles[0]!=='骨骼')continue;
-     if(joint==='髋关节'&&index<4&&part.drivers?.[0]==='shin')continue;
+     if(mesh.userData.skipFrame||(!plan&&joint==='髋关节'&&index<4&&part.drivers?.[0]==='shin'))continue;
      mesh.updateMatrixWorld(true);
      if(!k)matrices.set(mesh,[]);
      const path=matrices.get(mesh)!;
@@ -225,15 +232,19 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
      const positions=mesh.geometry.getAttribute('position');
      for(let i=0;i<positions.count;i++){
       p.fromBufferAttribute(positions,i).applyMatrix4(mesh.matrixWorld);
+      if(plan&&(p.y<plan.minY||p.y>plan.maxY))continue;
       // Keep long extrinsic tendons attached but frame the joint under study.
+      if(!plan||plan.local){
+      if(joint==='腕关节'&&p.y>1.19)continue;
       if((joint==='手指'||joint==='拇指')&&p.y>.91)continue;
       if(joint==='足趾'&&p.y>.096)continue;
       if((joint==='足部'||joint==='踝关节')&&p.y>.29)continue;
-      if(joint==='肩胛带'&&(p.y<1.15||p.y>1.60))continue;
+      if(joint==='肩胛带'&&(p.y<1.12||p.y>1.60))continue;
       if(joint==='膝关节'&&index>=2&&p.y>.635)continue;
       if(joint==='胸廓'&&p.y<1.055)continue;
+      }
       // Track a visible bone landmark with a large projected excursion.
-      if(k===(range.circle?samples/2:samples)){
+      if(plan?k>0:k===(range.circle?samples/2:samples)){
        initial.fromBufferAttribute(positions,i).applyMatrix4(path[0]).sub(p).projectOnPlane(dir);
        if(initial.lengthSq()>best){
         best=initial.lengthSq();
@@ -255,7 +266,7 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
    // Only draw an axis for fixed-axis examples. Compound motion may have
    // a changing centre and cannot be inferred from a circular-looking path.
    axis.visible=radii.visible=false;
-   if(!range.circle&&(['肘关节','膝关节','腕关节','踝关节','前臂'].includes(joint)||
+   if(!plan&&!range.circle&&(['肘关节','膝关节','腕关节','踝关节','前臂'].includes(joint)||
       (joint==='肩关节'&&action.name.endsWith('旋')))){
     const a=track[0],u=track[samples/2].clone().sub(a),v=track[samples].clone().sub(a);
     const normal=new T.Vector3().crossVectors(u,v);
@@ -275,8 +286,26 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
    camera.position.copy(orbit.target).addScaledVector(dir,1.5);camera.zoom=1;
    orbit.update();orbit.saveState();project();
   }
- return {
+  return {
   reset:()=>orbit.reset(),
+  // Fit the current pose without changing visibility or the saved joint view.
+  overview(){
+   const box=new T.Box3(),p=new T.Vector3(),matrix=new T.Matrix4();
+   camera.updateMatrixWorld();
+   for(const {mesh} of parts){
+    if(!mesh.visible)continue;
+    matrix.multiplyMatrices(camera.matrixWorldInverse,mesh.matrixWorld);
+    const v=mesh.geometry.getAttribute('position');
+    for(let i=0;i<v.count;i++)box.expandByPoint(p.fromBufferAttribute(v,i).applyMatrix4(matrix));
+   }
+   if(box.isEmpty())return;
+   const size=box.getSize(new T.Vector3());
+   const shift=box.getCenter(p);
+   shift.z=0;shift.applyQuaternion(camera.quaternion);
+   orbit.target.add(shift);camera.position.add(shift);
+   camera.zoom=T.MathUtils.clamp(.85*Math.min(2*camera.right/size.x,2*camera.top/size.y),orbit.minZoom,orbit.maxZoom);
+   camera.updateProjectionMatrix();orbit.update();draw();
+  },
   face(direction:number){
    camera.position.copy(orbit.target).add(new T.Vector3(direction===0?-1:0,0,direction));
    orbit.update();draw();
@@ -299,6 +328,8 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
     }
     for(const [i,{part,mesh}] of parts.entries()){
     const opacity=opacityFor(part,visibility);
+    const shared=mesh.userData.shared;
+    if(shared)mesh.geometry.setDrawRange(0,palette.has(shared.owner)&&(visibility[shared.owner]??1)>=opacity?shared.original:Infinity);
     mesh.visible=opacity>0;
     const mat=mesh.material;
     const chosen=selected.includes(part.name),highlight=hovered===part.name;

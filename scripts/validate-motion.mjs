@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
+import {auditAttachments} from './attachment-audit.mjs';
+import {modelExtent} from '../app/model-extent.ts';
 import {readFile} from 'node:fs/promises';
 import * as T from 'three';
 import {catalogue,joints,related,roleFor,shownRole} from '../app/motion-data.ts';
 import {reading,measure,mechanics,angleText,partName} from '../app/motion-study.ts';
 import {transforms,viewingDirection} from '../app/motion-rig.ts';
 import {createRig} from '../app/motion-view.ts';
+import {coursePlan,courseRig} from '../app/course-view.ts';
+import {courses} from '../app/movement-courses.ts';
 import {motionRange} from '../app/motion-range.ts';
 import {roleColors} from '../app/motion-appearance.ts';
 import {landmarks,muscleFunction} from '../app/muscle-guide.ts';
@@ -28,6 +32,50 @@ for(const [chunk,c] of atlas.chunks.entries()){
  }
 }
 assert.equal(models.size,required.size);
+const tested=new Set();
+for(const course of courses.filter(c=>c.frames.length)){
+ const plan=coursePlan(course);
+ const muscles=plan.parts.filter(p=>!['骨骼','肌腱','筋膜'].includes(p.roles[0]));
+ assert(muscles.length,`${course.name} 只有骨骼`);
+ assert.equal(new Set(plan.parts.map(p=>p.name)).size,plan.parts.length,course.name);
+ const regions=plan.local?[plan.local]:[...plan.groups.keys()];
+ if(regions.every(j=>tested.has(j))&&!['深蹲','行走周期','负重弯举 · 等长','伸手推门','肩关节 · 后伸＋内旋','伸腕握拳','肩肘联动 · 后拉','系鞋带','指尖捏取','转身回望','低处取物'].includes(course.name)&&!process.env.ALL_COURSES)continue;
+ const rig=courseRig(models,plan,createRig);
+ const anchors=[];
+ for(const {part,mesh} of rig.parts){
+  if(modelExtent(part.name,true)?.label!=='局部教学重建'||part.name.includes('肋间'))continue;
+  const pos=mesh.geometry.attributes.position;
+  const points=new Map();
+  for(let i=models.get(part.ids[0]).attributes.position.count;i<pos.count;i++)
+   points.set(new T.Vector3().fromBufferAttribute(pos,i).toArray().join(),i);
+  for(const b of rig.parts){
+   if(b.part.roles[0]!=='骨骼')continue;
+   // Mirrored limbs reuse right-side rest coordinates; match the actual side.
+   if([...plan.mirrors.values()].includes(part)?!b.part.name.startsWith('左'):
+    b.part.name.startsWith('左')&&!part.name.startsWith('左'))continue;
+   const v=b.mesh.geometry.attributes.position;
+   for(let i=0;i<v.count;i++){
+    const pt=new T.Vector3().fromBufferAttribute(v,i);
+    const k=points.get(pt.toArray().join());
+    if(k!==undefined)anchors.push(()=>assert(pt.clone().applyMatrix4(b.mesh.matrixWorld).distanceTo(
+     new T.Vector3().fromBufferAttribute(pos,k).applyMatrix4(mesh.matrixWorld))<.0001,`${course.name} ${part.name} 与 ${b.part.name} 分离`));
+   }
+  }
+ }
+ for(const value of [0,25,50,75,100]){
+ rig.apply(0,value);
+ rig.parts.forEach(r=>r.mesh.updateMatrixWorld(true));
+ anchors.forEach(check=>check());
+ for(const p of muscles){
+  const row=rig.parts.find(s=>s.part===p);
+  assert(row,`${course.name} ${p.name} 未显示`);
+  row.mesh.updateMatrixWorld(true);
+  assert(new T.Box3().setFromObject(row.mesh).getSize(new T.Vector3()).length()>.005,`${course.name} ${p.name} 形变异常`);
+ }
+ }
+ regions.forEach(j=>tested.add(j));
+}
+assert.equal(tested.size,catalogue.length);
 let matched=0,distinct=0;
 for(const [joint,{parts,actions}] of Object.entries(joints)){
  const pairs=parts.filter(p=>p.name.startsWith('左')&&p.roles[0]!=='骨骼')
@@ -61,6 +109,46 @@ for(const [joint,group] of [
 const point=new T.Vector3(),rest=new T.Vector3();
 let count=0;
 const muscles=new Map(),learnable=new Set();
+// Check the reconstructed tips against the actual atlas vertices, not just
+// the overall extent of the bones. Recheck at every sampled neck pose.
+function neckContacts(rig,models){
+ const checks=[];
+ for(const {mesh,part} of rig.parts.filter(p=>p.part.name.endsWith('头半棘肌'))){
+  const side=part.name.startsWith('左')?1:-1;
+  const original=models.get(part.ids[0]),v=mesh.geometry.attributes.position;
+  const points=[];
+  for(let j=original.attributes.position.count;j<v.count;j++){
+   const p=new T.Vector3().fromBufferAttribute(v,j);
+   assert(side*p.x>0,`${part.name} 补建部分跨过中线`);
+   if(Math.abs(p.x)>.024&&p.y<1.451)points.push({j,p});
+  }
+  for(const id of [3158,3160,3163,3166,3169,3171]){
+   const bone=models.get(`FJ${id}`).attributes.position;
+   const b=new T.Vector3();
+   const anchor=points.find(({p})=>{
+    for(let k=0;k<bone.count;k++)if(b.fromBufferAttribute(bone,k).distanceTo(p)<.0001)return true;
+    return false;
+   });
+   assert(anchor,`${part.name} 未接近横突 FJ${id}`);
+   checks.push(()=>assert(b.fromBufferAttribute(v,anchor.j).distanceTo(anchor.p)<1e-6,`${part.name} 起点滑动 FJ${id}`));
+  }
+  // The superior tip should stay inside the native belly during movement.
+  const ray=new T.Ray(),a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),hit=new T.Vector3();
+  const indices=original.index.array;
+  checks.push(()=>{
+   ray.origin.fromBufferAttribute(v,v.count-1);
+   ray.direction.set(.13,.21,1).normalize();
+   let crossings=0;
+   for(let i=0;i<indices.length;i+=3){
+    if(ray.intersectTriangle(a.fromBufferAttribute(v,indices[i]),b.fromBufferAttribute(v,indices[i+1]),
+     c.fromBufferAttribute(v,indices[i+2]),false,hit))crossings++;
+   }
+   assert(crossings%2,`${part.name} 补建上端脱离原肌腹`);
+  });
+ }
+ assert.equal(checks.length,14);
+ return ()=>checks.forEach(check=>check());
+}
 // Test directions against independent anatomical landmarks, not just the
 // sign of a configured angle. World +Y is superior, +Z anterior, -X right.
 function moved(joint,name,driver,xyz){
@@ -99,13 +187,63 @@ for(const [joint,side] of [['颈部','s6'],['胸椎','s11'],['腰椎','s4'],['�
   assert(moved(joint,'左'+n,side,pos)[axis]>0&&moved(joint,'右'+n,side,pos)[axis]<0,`${joint} ${n} directions`);
  }
 }
+// Match added endpoints to the original rest surfaces, then compare their
+// world coordinates during motion, independently of the skinning weights.
+function attachmentChecks(rig,models){
+ const checks=[],p=new T.Vector3(),q=new T.Vector3();
+ for(const {mesh,part} of rig.parts){
+  const label=modelExtent(part.name,true)?.label;
+  if(label!=='局部教学重建'&&label!=='共用远端肌腱')continue;
+  const v=mesh.geometry.attributes.position,start=models.get(part.ids[0]).attributes.position.count;
+  const donor=mesh.userData.shared?.owner;
+  const ribs=part.name.includes('肋间');
+  const added=new Map();
+  for(let j=start;j<v.count;j++){
+   const key=p.fromBufferAttribute(v,j).toArray().join();
+   if(!added.has(key))added.set(key,[]);
+   added.get(key).push(j);
+  }
+  let muscle=0,bone=0;
+  for(const {part:ref,mesh:other} of rig.parts){
+   if(donor?ref.name!==donor:ref!==part&&ref.roles[0]!=='骨骼')continue;
+   const w=other.geometry.attributes.position;
+   for(let k=0;k<(other===mesh?start:w.count);k++){
+    // Duplicate seam vertices can share a rest position but carry different weights.
+    const key=p.fromBufferAttribute(w,k).toArray().join();
+    const matches=donor?[start+mesh.userData.shared.sourceIndices.indexOf(k)]:added.get(key);
+    if(!matches||matches[0]<start)continue;
+    added.delete(key); // snap uses the first vertex at the closest position
+    if(ref.roles[0]==='骨骼')bone++;else muscle++;
+    for(const j of matches)checks.push(()=>assert(p.fromBufferAttribute(v,j).distanceTo(
+     q.fromBufferAttribute(w,k).applyMatrix4(other.matrixWorld))<1e-6,`${part.name} 与 ${ref.name} 分离`));
+   }
+  }
+  if(ribs){
+   const rib=rig.parts.find(r=>r.part.roles[0]==='骨骼'&&r.part.ids.includes(part.name.startsWith('左')?'FJ3228':'FJ3334')).mesh;
+   for(let j=start;j<v.count;j++){
+    const rest=new T.Vector3().fromBufferAttribute(v,j);
+    checks.push(()=>assert(p.fromBufferAttribute(v,j).distanceTo(q.copy(rest).applyMatrix4(rib.matrixWorld))<.0005,`${part.name} 肋间补片移位`));
+   }
+  }
+  assert(v.count>start&&(ribs||(muscle>0&&(donor||bone>0))),`${part.name} 缺少连接`);
+ }
+ return ()=>checks.forEach(check=>check());
+}
 for(const {name,actions} of catalogue){
  const r=joints[name],rig=createRig(models,name);
+ const verifyAttachments=attachmentChecks(rig,models);
+ const verifyNeck=name==='颈部'?neckContacts(rig,models):undefined;
  assert.deepEqual(r.actions.map(a=>a.name).sort(),actions.toSorted());
  const names=new Set(r.parts.map(p=>p.name));
  for(const p of r.parts)if(!['肌腱','骨骼','筋膜'].includes(p.roles[0])){
   assert(p.ids.length===1||['指浅屈肌','尺侧腕伸肌'].includes(p.name),`${name}: check merged muscle ${p.name}`);
   assert(landmarks(p.name)&&muscleFunction(p.name)?.every(s=>s.length>0),`No study guide: ${p.name}`);
+  const gaps=auditAttachments(name,rig,p,models);
+   assert(!gaps.length,`${name} ${p.name} 附着范围待复核：${gaps.join('、')}`);
+  if(p.name.endsWith('头半棘肌')){
+   assert(!gaps.some(g=>/FJ(3158|3160|3163|3166|3169|3171)$/.test(g)),`${p.name} 胸椎段未覆盖 ${gaps}`);
+   assert(landmarks(p.name)[0].includes('第1～6胸椎横突')&&modelExtent(p.name,true).label.includes('重建'));
+  }
   if(muscles.has(p.name))assert(p.ids.some(id=>muscles.get(p.name).includes(id)),`${p.name}: unrelated meshes share a muscle card`);
   muscles.set(p.name,p.ids);
   for(const act of r.actions)if(['主动肌','协同肌','稳定肌'].includes(roleFor(p,act)))learnable.add(p.name);
@@ -167,6 +305,8 @@ for(const {name,actions} of catalogue){
   const camera=viewingDirection(name,act.name).normalize();
   for(const t of [0,.25,.5,.75,1]){
    rig.apply(i,act.max*t);
+   verifyNeck?.();
+   verifyAttachments();
    for(const [k,{mesh,part}] of rig.parts.entries()){
     mesh.updateMatrixWorld(true);
     const v=mesh.geometry.attributes.position;

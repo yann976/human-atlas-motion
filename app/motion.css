@@ -34,6 +34,10 @@ dialog.motion[open] {
 .motion .m-header a {border:1px solid var(--line);padding-inline:14px}
 .m-nav,.m-parts {overflow:auto;scrollbar-width:thin;scrollbar-color:#c7d7d5 transparent;padding:18px 16px 24px}
 .m-nav {border-right:1px solid var(--line)}
+.motion .m-library {background:var(--teal);color:white;margin-right:6px}
+.motion .m-filter {width:100%;margin-top:8px;border:1px solid var(--line)}
+.motion .m-nav section button small {max-width:43%;white-space:normal}
+@media(max-width:420px){.motion .m-header strong {display:none}.motion .m-header select {font-size:13px}}
 .m-parts {border-left:1px solid var(--line)}
 .m-heading {font-size:17px;font-weight:650;margin-bottom:14px}
 .motion h3 {font-size:13px;color:var(--muted);margin:15px 0 6px;font-weight:500}
@@ -58,10 +62,15 @@ dialog.motion[open] {
 .motion .m-actions button {flex:1;min-height:37px;white-space:normal;line-height:1.3;padding-inline:4px}
 .motion .m-actions button[aria-pressed=true],.motion .m-play,.motion .m-play:hover {background:var(--teal);color:white}
 .motion .m-parts,.motion .m-parts.open {display:grid;grid-template-rows:auto auto minmax(165px,1fr) clamp(148px,26dvh,320px);padding-bottom:8px;overflow-anchor:none}
-.m-parts>.m-actions {max-height:32dvh;overflow:auto;scrollbar-width:thin}
+.m-basic-choice>.m-actions {max-height:32dvh;overflow:auto;scrollbar-width:thin}
+.m-variants {display:flex;flex:1;min-width:0;align-items:center;gap:8px;color:var(--muted);font-size:13px;white-space:nowrap}
+.motion .m-variants select {min-width:0;flex:1;border:1px solid var(--line);color:var(--teal);background:white}
+.m-basic-choice .m-variants,.m-course-choice .m-variants {margin:7px 0}
+.m-course-choice {min-width:0}
+.motion .m-course-choice button {width:100%;background:#e6f4ef;color:var(--teal)}
 .motion .m-actions button,.motion .m-guide button {transition:none;font-weight:500}
-.motion .m-parts>.m-actions:has(>button:nth-child(9)) {grid-template-columns:repeat(3,minmax(0,1fr))}
-.motion .m-parts>.m-actions:has(>button:nth-child(9)) button {font-size:12px;padding-inline:1px}
+.motion .m-basic-choice>.m-actions:has(>button:nth-child(9)) {grid-template-columns:repeat(3,minmax(0,1fr))}
+.motion .m-basic-choice>.m-actions:has(>button:nth-child(9)) button {font-size:12px;padding-inline:1px}
 .m-parts>.m-heading {margin-bottom:8px}
 .m-structures,.m-explanation {overflow:auto;scrollbar-width:thin;scrollbar-gutter:stable;overflow-anchor:none;padding-right:3px}
 .m-structures {scroll-padding-top:48px}
@@ -106,6 +115,7 @@ dialog.motion[open] {
 .m-guide {font-size:12px;line-height:1.6;color:#315655;background:#f0f7f5;padding:10px 12px;margin:0 0 12px;border-radius:10px}
 .m-guide strong {font-size:14px;color:var(--teal)}
 .motion .m-guide p {font-size:13px;margin:6px 0;color:#284746}
+.motion .m-explanation p.m-extent {background:#fff4da;color:#754008;border-left:3px solid #c68124;padding:5px 8px;line-height:1.5}
 .m-guide dl {margin:6px 0}
 .m-guide dl>div {display:flex;gap:8px}
 .m-guide dt {flex:none;color:var(--muted)}

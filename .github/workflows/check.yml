@@ -15,6 +15,8 @@ jobs:
       - run: npm run check
       - run: node scripts/validate-atlas.mjs
       - run: node scripts/validate-interactions.mjs
+      - run: node scripts/validate-courses.mjs
+      - run: node scripts/audit-excursion.mjs
       - run: node scripts/validate-motion.mjs
       - run: npm run build
       - run: cmp LICENSE dist/LICENSE

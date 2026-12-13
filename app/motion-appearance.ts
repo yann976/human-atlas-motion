@@ -15,10 +15,10 @@ const tones:Partial<Record<Role,string[]>>={
 
 // Allocate contrasting tones to nearby structures in the rest pose. Do not
 // recompute on camera, visibility or selection changes, or during animation.
-export function roleColors(joint:Joint,models:Models|null,role:(p:PartSpec)=>Role){
+export function roleColors(joint:Joint,models:Models|null,role:(p:PartSpec)=>Role,parts=joints[joint].parts){
  const result=new Map<string,string>();
  const groups=new Map<Role,{name:string;box:T.Box3;level:number}[]>();
- for(const part of joints[joint].parts){
+ for(const part of parts){
   const {name}=part,r=role(part),palette=tones[r];
   if(!palette||!models){result.set(name,colors[r]);continue;}
   // Mirror only the colour allocation, never the mesh or the picking ID.

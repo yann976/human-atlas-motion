@@ -17,6 +17,10 @@ BodyParts3D represents an adult male reference anatomy based on TARO MRI and ana
 
 The motion player in this adaptation adds illustrative joint transforms, muscle deformation and role-based colors at runtime. Hand lumbricals and interossei are separated from grouped meshes using connected components and spatial proximity. The original packed geometry is retained.
 
+The motion player includes procedural teaching reconstructions of selected attachment segments in the neck, back, shoulder girdle, thoracic wall, hand and foot. These use approximate landmarks on BodyParts3D, including T1–T6 for semispinalis capitis. The added profiles, attachment areas and motion are illustrative, not measured or supplied by DBCLS. Isolated views of biceps brachii and flexor carpi ulnaris reuse distal tendon faces from the other head. The whole-body atlas retains the source meshes.
+
+The movement library also reposes BodyParts3D bones and muscle surfaces for multi-axis and linked movement demonstrations. Contralateral limbs in the linked skeleton are reflected copies. The authored keyframes, timing, muscle associations and illustrative deformation are not motion capture data from DBCLS.
+
 ## Historical assets (not included in the current release)
 
 Earlier repository revisions included female reference anatomy: Kristen Browne and Heidi Schlehlein, Human Reference Atlas / HuBMAP, *3D Reference Organ Set for Female v1.5* (2023). CC BY 4.0. Geometry adapted for this viewer.
