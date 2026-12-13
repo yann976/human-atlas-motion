@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
-import {colors,joints,shownRole,type Joint,type PartSpec} from './motion-data.ts';
+import {colors,joints,type Joint,type PartSpec} from './motion-data.ts';
+import {muscleBorders} from './motion-appearance.ts';
 import {transforms,viewingDirection,patellaRatio,extensorWeight} from './motion-rig.ts';
 import {rigParts} from './motion-skin.ts';
 import type {MotionRange} from './motion-range.ts';
@@ -98,10 +99,11 @@ export function createRig(models:Models,joint:Joint){
  return {parts,apply,standard};
 }
 
-export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:(name:string)=>void){
+export interface Preview {name:string;x?:number;y?:number}
+export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:(name:string)=>void,onPreview:(preview?:Preview)=>void){
  const config=joints[joint];
  const renderer=new T.WebGLRenderer({antialias:true,alpha:true});
-  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio,matchMedia('(pointer: coarse)').matches?1.5:2));
  const canvas=renderer.domElement;
   canvas.setAttribute('aria-label',`${joint}三维模型，拖动旋转，点击选择结构`);
  host.appendChild(canvas);
@@ -115,21 +117,22 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
  light.position.set(-2,3,4);
  scene.add(new T.HemisphereLight(0xffffff,0xd8dde3,1.6),light);
   const {parts,apply}=createRig(models,joint);
-  parts.forEach(p=>scene.add(p.mesh));
+  parts.forEach(({mesh})=>scene.add(mesh));
+  const borders=muscleBorders(parts,renderer);
   const reference=new T.MeshBasicMaterial({color:0x426b83,transparent:true,opacity:.21,depthWrite:false});
   const ghosts=parts.filter(p=>p.part.roles[0]==='骨骼').map(({mesh,part})=>{
    const copy=new T.Mesh(mesh.geometry,reference);
    copy.visible=false;copy.matrixAutoUpdate=false;scene.add(copy);
    return {mesh,copy,start:new T.Matrix4()};
   });
-  function startPose(range:MotionRange){
-   const pose=range.pose(range.start);
+  function startPose(range:MotionRange,from:number){
+   const pose=range.pose(from);
    apply(pose.index,pose.angle,true);
    for(const g of ghosts){
     g.mesh.updateMatrixWorld(true);g.start.copy(g.mesh.matrixWorld);
    }
   }
- const draw=()=>renderer.render(scene,camera);
+  const draw=()=>{borders.render(camera);renderer.render(scene,camera);};
  orbit.addEventListener('change',draw);
   let span=config.half,wide=config.half*.64;
   const project=()=>{
@@ -143,17 +146,51 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
   const resize=new ResizeObserver(project);
  resize.observe(host);
  const ray=new T.Raycaster(),start=new T.Vector2();
- canvas.onpointerdown=e=>start.set(e.clientX,e.clientY);
- canvas.onpointerup=e=>{
-  if(!e.isPrimary||e.button!==0||start.distanceTo(new T.Vector2(e.clientX,e.clientY))>5)return;
+ function hitAt(x:number,y:number){
   const r=canvas.getBoundingClientRect();
-  ray.setFromCamera(new T.Vector2(2*(e.clientX-r.left)/r.width-1,1-2*(e.clientY-r.top)/r.height),camera);
+  ray.setFromCamera(new T.Vector2(2*(x-r.left)/r.width-1,1-2*(y-r.top)/r.height),camera);
   const hits=ray.intersectObjects(parts.filter(p=>p.mesh.visible).map(p=>p.mesh));
   const hit=hits.find(h=>h.object instanceof T.Mesh&&!h.object.material.transparent)??hits[0];
-  const match=parts.find(p=>p.mesh===hit?.object);
-  if(match)onPick(match.part.name);
+  const part=parts.find(p=>p.mesh===hit?.object)?.part;
+  return part&&{name:part.name,x:x-r.left,y:y-r.top};
+ }
+ let press:number|undefined,hold=0,hoverFrame=0,lastHit=0;
+ let pointer:T.Vector2|undefined,lastPreview:Preview|undefined;
+ function preview(next?:Preview){
+  if(next?.name===lastPreview?.name&&next?.x===lastPreview?.x&&next?.y===lastPreview?.y)return;
+  lastPreview=next;onPreview(next);
+ }
+ function hover(){
+  hoverFrame=0;
+  if(pointer){lastHit=performance.now();preview(hitAt(pointer.x,pointer.y));}
+ }
+ function cancel(){
+  clearTimeout(hold);press=undefined;pointer=undefined;preview();
+ }
+ canvas.onpointerdown=e=>{
+  cancel();
+  if(!e.isPrimary||e.button!==0)return;
+  press=e.pointerId;start.set(e.clientX,e.clientY);
+  if(e.pointerType==='touch')hold=window.setTimeout(()=>{
+   press=undefined;
+   preview(hitAt(start.x,start.y));
+  },450);
  };
-  let previous=NaN,lastAction=-1,lastKey='';
+ canvas.onpointermove=e=>{
+  if(e.pointerType==='mouse'&&!e.buttons){
+   pointer=new T.Vector2(e.clientX,e.clientY);
+   if(!hoverFrame)hoverFrame=requestAnimationFrame(hover);
+  }else if(Math.hypot(e.clientX-start.x,e.clientY-start.y)>7)cancel();
+ };
+ canvas.onpointerup=e=>{
+  const tap=press===e.pointerId&&Math.hypot(e.clientX-start.x,e.clientY-start.y)<=7;
+  cancel();
+  const hit=tap&&hitAt(e.clientX,e.clientY);
+  if(hit)onPick(hit.name);
+ };
+ canvas.onpointerleave=canvas.onpointercancel=cancel;
+ canvas.oncontextmenu=e=>e.preventDefault();
+  let previous=NaN,lastStart=NaN,lastKey='';
   const guide=new T.Group();
   const line=new T.Line(new T.BufferGeometry(),new T.LineBasicMaterial({color:0x006f9a,depthTest:false}));
   const axis=new T.Line(new T.BufferGeometry(),new T.LineBasicMaterial({color:0xcb6814,depthTest:false}));
@@ -244,27 +281,32 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
    camera.position.copy(orbit.target).add(new T.Vector3(direction===0?-1:0,0,direction));
    orbit.update();draw();
   },
-    update(angle:number,index:number,selected:string[],visibility:Visibility,compare:boolean,returning:boolean,loaded:boolean,range:MotionRange,trace:boolean){
+    update(angle:number,selected:string[],visibility:Visibility,compare:boolean,range:MotionRange,phase:ReturnType<MotionRange['phase']>,palette:Map<string,string>,trace:boolean,hovered?:string){
     const changed=lastKey!==range.key;
     if(changed)frame(range);
-    if(changed||index!==lastAction)startPose(range);
-    if(changed||previous!==angle||index!==lastAction){
+    if(changed||phase.from!==lastStart)startPose(range,phase.from);
+    if(changed||previous!==angle||phase.from!==lastStart){
      const pose=range.pose(angle);
      apply(pose.index,pose.angle);
     }
     lastKey=range.key;
     guide.visible=trace;
     if(trace){
-     const reverse=range.backward!==returning,t=reverse ? .12 : .88;
+     const reverse=phase.backward,t=reverse ? .12 : .88;
      curve.getPoint((angle-range.min)/(range.max-range.min),marker.position);
      curve.getPoint(t,arrow.position);
      arrow.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),curve.getTangent(t).multiplyScalar(reverse?-1:1));
     }
-    for(const {part,mesh} of parts){
+    for(const [i,{part,mesh}] of parts.entries()){
     const opacity=opacityFor(part,visibility);
     mesh.visible=opacity>0;
     const mat=mesh.material;
-      mat.color.set(colors[selected.includes(part.name)?'选中':shownRole(part,joint,index,returning,loaded)]);
+    const chosen=selected.includes(part.name),highlight=hovered===part.name;
+    const muscle=!['骨骼','肌腱','筋膜'].includes(part.roles[0]);
+    borders.emphasize(i,chosen,highlight);
+    mat.color.set(chosen&&!muscle?colors.选中:palette.get(part.name)!);
+    if(hovered&&muscle&&!highlight)mat.color.multiplyScalar(.64);
+    mat.emissive.setHex(highlight?0x49370f:0);
     if(mat.transparent!==(opacity<1))mat.needsUpdate=true;
     mat.transparent=opacity<1;mat.opacity=opacity;mat.depthWrite=opacity===1;
    }
@@ -273,9 +315,11 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
      g.copy.visible=compare&&g.mesh.visible&&!g.mesh.matrixWorld.equals(g.start);
      if(g.copy.visible){g.copy.matrix.copy(g.start);g.copy.matrixWorldNeedsUpdate=true;}
     }
-    previous=angle;lastAction=index;draw();
+    previous=angle;lastStart=phase.from;draw();
+    if(pointer&&!hoverFrame&&performance.now()-lastHit>90)hover();
   },
   dispose(){
+    clearTimeout(hold);cancelAnimationFrame(hoverFrame);borders.dispose();
     resize.disconnect();orbit.dispose();reference.dispose();
     for(const obj of [line,axis,radii,marker,arrow])obj.geometry.dispose();
     line.material.dispose();axis.material.dispose();radii.material.dispose();marker.material.dispose();

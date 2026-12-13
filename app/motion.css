@@ -8,6 +8,12 @@
  background:#126462;color:white;border-radius:10px;font-size:13px;cursor:pointer;
  padding:10px;width:auto;height:auto;white-space:nowrap;flex-shrink:0;
 }
+@media(max-width:440px){
+ .studio .identity .edition {display:none}
+ .studio .identity h1 {width:fit-content;font-size:clamp(19px,calc(12vw - 19px),28px)}
+ .studio .identity .eyebrow {font-size:8px}
+ .studio .top-actions button.motion-entry {padding-inline:6px;font-size:12px}
+}
 dialog.motion[open] {
  --teal:#126762;--muted:#637778;--line:#e0e8e7;
  position:fixed;inset:0;width:100%;height:100dvh;max-width:none;max-height:none;
@@ -51,7 +57,29 @@ dialog.motion[open] {
 .m-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-radius:11px;background:#edf3f2;padding:4px;gap:3px}
 .motion .m-actions button {flex:1;min-height:37px;white-space:normal;line-height:1.3;padding-inline:4px}
 .motion .m-actions button[aria-pressed=true],.motion .m-play,.motion .m-play:hover {background:var(--teal);color:white}
-.m-tools {position:sticky;top:-18px;background:white;padding:10px 0;border-block:1px solid var(--line);z-index:1}
+.motion .m-parts,.motion .m-parts.open {display:grid;grid-template-rows:auto auto minmax(165px,1fr) clamp(148px,26dvh,320px);padding-bottom:8px;overflow-anchor:none}
+.m-parts>.m-actions {max-height:32dvh;overflow:auto;scrollbar-width:thin}
+.motion .m-actions button,.motion .m-guide button {transition:none;font-weight:500}
+.motion .m-parts>.m-actions:has(>button:nth-child(9)) {grid-template-columns:repeat(3,minmax(0,1fr))}
+.motion .m-parts>.m-actions:has(>button:nth-child(9)) button {font-size:12px;padding-inline:1px}
+.m-parts>.m-heading {margin-bottom:8px}
+.m-structures,.m-explanation {overflow:auto;scrollbar-width:thin;scrollbar-gutter:stable;overflow-anchor:none;padding-right:3px}
+.m-structures {scroll-padding-top:48px}
+.m-explanation {border-top:2px solid var(--line);padding-top:10px;font-size:13px}
+.m-tools {position:sticky;top:0;background:white;padding:6px 0;border-bottom:1px solid var(--line);z-index:1}
+.motion .m-structures h3 {margin:7px 0;font-size:13px;gap:3px}
+.m-structures h3 small {margin-left:auto}
+.motion .m-structures .m-name {font-weight:500}
+.m-structures .m-name small {margin-left:auto;min-width:4em;text-align:right}
+.motion .m-structures .chosen {box-shadow:inset 3px 0 var(--teal)}
+.motion .m-structures .previewing {background:#fff3c9;outline:1px solid #d7a849;outline-offset:-1px}
+.m-preview {position:absolute;z-index:2;pointer-events:none;transform:translateX(-50%);width:max-content;max-width:194px;padding:6px 10px;border-radius:8px;background:#163735ee;color:white;text-align:center;font-size:12px;line-height:1.45}
+.m-touch-tip {display:none}
+@media(pointer:coarse){
+ .m-touch-tip {display:inline}
+ .m-pointer-tip {display:none}
+ .m-model canvas {-webkit-touch-callout:none;user-select:none}
+}
 .motion .m-tools button {border:1px solid var(--line);font-size:13px;flex:auto;padding:5px}
 .m-parts h3 {color:#2b4144;font-size:15px;font-weight:600}
 .m-parts h3 small {font-weight:400}
@@ -91,6 +119,7 @@ dialog.motion[open] {
 .m-timeline:has(.m-track i) output {min-width:5.4em}
 .m-timeline output {font-size:17px;color:var(--teal);font-weight:600;min-width:43px;text-align:right}
 .m-timeline :is(span,output) {white-space:nowrap}
+.m-timeline output::before {content:"姿势 ";font-size:11px;color:var(--muted);font-weight:400}
 .m-controls {margin-top:5px;gap:10px}
 .motion .m-controls select {border:1px solid var(--line);padding:4px}
 .motion .m-play {width:40px;height:40px;border-radius:50%}
@@ -109,7 +138,7 @@ dialog.motion[open] {
  .motion .m-header {padding:0 10px}
  .m-header strong {font-size:15px;gap:5px}
  .motion .m-header a {border:0;padding:4px;font-size:13px}
- .m-nav,.m-parts {display:none}
+ .m-nav,.motion .m-parts:not(.open) {display:none}
  .motion .m-shade {display:block;position:absolute;inset:0;background:#172c3444;border-radius:0;z-index:4}
  .m-nav.open,.m-parts.open {display:block;position:absolute;top:0;bottom:0;z-index:5;background:white;width:min(345px,94%);box-shadow:0 0 20px #172c3420}
  .m-nav {left:0}.m-parts {right:0}

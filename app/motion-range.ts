@@ -36,15 +36,26 @@ export function motionRange(joint:Joint,index:number,full:boolean){
   angle:Math.abs(value),
  });
  const label=(value:number)=>{
-  if(!split)return angleText(joint,value,action.name);
+  if(!names)return angleText(joint,value,action.name);
   const n=Math.round(value);
   if(!n)return '中立 0°';
-  const side=actionName(actions[pose(n).index].name)
+  const side=actionName(split?actions[pose(n).index].name:action.name)
    .replace(/^(外展位|屈膝位胫骨|寰枢|寰枕|中指|跖趾)/,'').replace('侧外展','偏');
   return `${side} ${Math.abs(n)}°`;
  };
- return {positive,negative,split,neutral,backward,min,max,start,end,pose,label,
-  key:`${positive}:${min}:${max}`,opposite:forearm||mate===undefined?undefined:backward?positive:mate,
+ // A single-sided return uses the opposite muscle action but stays on
+ // the original half of the path. Position alone cannot tell us direction.
+ const opposite=forearm||mate===undefined?undefined:backward?positive:mate;
+ const returnAction=names?actions.findIndex(a=>a!==action&&names.includes(a.name))
+  :joint==='前臂'?1-index:opposite;
+ const phase=(returning:boolean)=>({
+  index:returning?returnAction??index:index,
+  reset:returning&&returnAction===undefined,
+  backward:backward!==returning,
+  from:returning?end:start,to:returning?start:end,
+ });
+ return {positive,negative,split,neutral,backward,min,max,start,end,pose,label,phase,
+  key:`${positive}:${min}:${max}`,opposite,
   circle:action.name==='环转',canSplit:!!names||joint==='前臂'};
 }
 export type MotionRange=ReturnType<typeof motionRange>;

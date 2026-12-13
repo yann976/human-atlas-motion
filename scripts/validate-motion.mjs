@@ -6,6 +6,7 @@ import {reading,measure,mechanics,angleText,partName} from '../app/motion-study.
 import {transforms,viewingDirection} from '../app/motion-rig.ts';
 import {createRig} from '../app/motion-view.ts';
 import {motionRange} from '../app/motion-range.ts';
+import {roleColors} from '../app/motion-appearance.ts';
 import {landmarks,muscleFunction} from '../app/muscle-guide.ts';
 import {atlasGuides} from '../app/atlas-functions.ts';
 
@@ -27,6 +28,36 @@ for(const [chunk,c] of atlas.chunks.entries()){
  }
 }
 assert.equal(models.size,required.size);
+let matched=0,distinct=0;
+for(const [joint,{parts,actions}] of Object.entries(joints)){
+ const pairs=parts.filter(p=>p.name.startsWith('左')&&p.roles[0]!=='骨骼')
+  .map(left=>[left,parts.find(p=>p.name==='右'+left.name.slice(1))]).filter(([,right])=>right);
+ if(!pairs.length)continue;
+ for(const [index,action] of actions.entries()){
+  const role=p=>shownRole(p,joint,index,false,false);
+  const palette=roleColors(joint,models,role);
+  for(const [left,right] of pairs){
+   const same=role(left)===role(right);
+   assert.equal(palette.get(left.name)===palette.get(right.name),same,`${joint} ${action.name}: ${left.name} / ${right.name}`);
+   if(same)matched++;else distinct++;
+  }
+ }
+}
+assert(matched&&distinct);
+console.log(`Bilateral colour checks: ${matched} same-role, ${distinct} different-role.`);
+for(const [joint,group] of [
+ ['肘关节',['肱二头肌长头','肱二头肌短头','肱肌']],
+ ['肘关节',['肱三头肌长头','肱三头肌外侧头','肱三头肌内侧头']],
+ ['膝关节',['股直肌','股外侧肌','股内侧肌','股中间肌']],
+ ['肩胛带',['小菱形肌','大菱形肌']],
+]){
+ const pair=joint==='肩胛带'?[2,3]:[0,1];
+ const palettes=pair.map(i=>roleColors(joint,models,p=>shownRole(p,joint,i,false,false)));
+ for(const palette of palettes){
+  assert.equal(new Set(group.map(n=>palette.get(n))).size,group.length,`${joint} needs distinct tones: ${group}`);
+ }
+ for(const name of group)assert.notEqual(palettes[0].get(name),palettes[1].get(name),`Role change: ${name}`);
+}
 const point=new T.Vector3(),rest=new T.Vector3();
 let count=0;
 const muscles=new Map(),learnable=new Set();
@@ -110,6 +141,13 @@ for(const {name,actions} of catalogue){
   }
   if(range.canSplit){
    const single=motionRange(name,i,false);
+   const returning=single.phase(true);
+   assert.deepEqual([returning.index,single.pose(returning.from),returning.to,returning.reset],
+    [range.opposite,range.pose(range.end),range.neutral,false],`${tag}: return must use opposite action on the same half-path`);
+   for(const part of r.parts){
+    assert.equal(shownRole(part,name,returning.index,returning.reset,false),
+     shownRole(part,name,range.opposite,false,false),`${tag}: return role ${part.name}`);
+   }
    assert.equal(single.start,range.neutral,tag);
    assert.equal(single.opposite,undefined,tag);
    assert.deepEqual(single.pose(single.end),range.pose(range.end),tag);
