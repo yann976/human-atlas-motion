@@ -47,11 +47,16 @@ npm ci
 npm run check
 node scripts/validate-atlas.mjs
 node scripts/validate-interactions.mjs
+node scripts/validate-courses.mjs
+node scripts/document-courses.mjs --check
+node scripts/audit-excursion.mjs
 node scripts/validate-motion.mjs
 npm run build
 ```
 
-用桌面和手机布局检查肩内旋全程、膝关节附着、肌肉切换、全身图谱跳转和致谢入口。对用户可见的改动写入 [CHANGELOG.md](CHANGELOG.md)。提交审阅基线和文档，推送分支：
+若上游改变网格、坐标、骨骼层级或肌肉形变，再运行 `ALL_COURSES=1 node scripts/validate-motion.mjs` 和 `AUDIT=1 node scripts/validate-motion.mjs`。对照[附着范围说明](运动解剖.md#如何判断肌肉范围)人工复核异常项。
+
+用桌面和手机布局检查全身图谱跳转、肩内旋全程、伏案低头双肩及拮抗肌、深蹲左右侧独立隐藏、变式收藏和致谢入口。目录变化时用 `node scripts/document-courses.mjs` 更新[动作索引](docs/动作索引.md)。对用户可见的改动写入 [CHANGELOG.md](CHANGELOG.md)。提交审阅基线和文档，推送分支：
 
 ```sh
 git add .github/upstream.sha CHANGELOG.md

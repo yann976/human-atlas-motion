@@ -16,6 +16,7 @@ jobs:
       - run: node scripts/validate-atlas.mjs
       - run: node scripts/validate-interactions.mjs
       - run: node scripts/validate-courses.mjs
+      - run: node scripts/document-courses.mjs --check
       - run: node scripts/audit-excursion.mjs
       - run: node scripts/validate-motion.mjs
       - run: npm run build
