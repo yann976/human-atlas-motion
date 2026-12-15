@@ -1,5 +1,6 @@
 import {Vector3} from 'three';
 import {library,type Action,type Region,action,kneeFoot} from './motion-library.ts';
+import {boneRegions,leftLeg,reference,rightHand} from './motion-skeleton.ts';
 
 export const regions=[
  {group:'头颈',items:[
@@ -37,6 +38,7 @@ export const colors={主动肌:'#d84b38',协同肌:'#e89531',拮抗肌:'#5685c4'
 export type Role=Exclude<keyof typeof colors,'选中'>;
 export interface PartSpec {
  name:string;ids:string[];roles:[Role,Role];
+ reference?:boolean;
   drivers?:string[];
   bundle?:number;
  // Fixed upper bone, hinged lower bone, gliding patella, or muscle blend interval (m).
@@ -66,8 +68,9 @@ export const joints:Record<Joint,Region>={
     {name:'肘肌',ids:['FJ1485'],roles:['拮抗肌','协同肌'],binding:[1.085,1.125]},
     muscle('旋前圆肌肱骨头',['FJ1474'],'assist',1.055,1.135),
     {name:'旋前圆肌尺骨头',ids:['FJ1516'],roles:['相关肌','相关肌'],binding:'moving'},
-    bone('肩胛骨','FJ3384','fixed'),
+    bone('肩胛骨','FJ3384','fixed'),reference('锁骨','base',3362),
    bone('肱骨','FJ3368','fixed'),bone('桡骨','FJ3349','moving'),bone('尺骨','FJ3391','moving'),
+   {...reference('手骨','fore',...rightHand),binding:'moving'},
   ],
  },
  膝关节:{
@@ -93,11 +96,11 @@ export const joints:Record<Joint,Region>={
    quadriceps('股直肌','FJ1433'),quadriceps('股外侧肌','FJ1442'),
    quadriceps('股内侧肌','FJ1443'),quadriceps('股中间肌','FJ1441'),
    {name:'跟腱',ids:['FJ1405'],roles:['肌腱','肌腱'],binding:'moving'} satisfies PartSpec,
-   bone('髋骨','FJ3152','fixed'),
-   bone('股骨','FJ3365','fixed'),bone('胫骨','FJ3387','moving'),
-   bone('腓骨','FJ3366','moving'),bone('髌骨','FJ3381','patella'),
-   bone('距骨','FJ3385','moving'),bone('跟骨','FJ3360','moving'),
-   kneeFoot,
+   bone('右髋骨','FJ3152','fixed'),reference('左髋骨','base',3288),reference('骶骨','base',3393),
+   bone('右股骨','FJ3365','fixed'),bone('右胫骨','FJ3387','moving'),
+   bone('右腓骨','FJ3366','moving'),bone('右髌骨','FJ3381','patella'),
+   bone('右距骨','FJ3385','moving'),bone('右跟骨','FJ3360','moving'),
+   kneeFoot,...leftLeg,
   ],
  },
 };
@@ -142,5 +145,5 @@ export function shownRole(part:PartSpec,joint:Joint,index:number,returning:boole
  return role;
 }
 export function jointFor(id:string){
- return jointList.find(j=>joints[j].parts.some(part=>part.ids.includes(id)));
+ return boneRegions.get(id)??jointList.find(j=>joints[j].parts.some(part=>part.ids.includes(id)));
 }

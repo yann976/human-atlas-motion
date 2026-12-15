@@ -20,7 +20,7 @@ type Drawer='regions'|'parts'|null;
 const all:Visibility={};
 const regionTerms=(name:Joint)=>[name,regionName(name),name==='躯干'?'卷腹':'',
  ...joints[name].actions.flatMap((a,i)=>[a.name,a.note,actionName(a.name),linkTitle(name,i).replace(' · ','')]),
- ...joints[name].parts.flatMap(p=>[p.name,partName(p.name)])];
+ ...joints[name].parts.filter(p=>!p.reference).flatMap(p=>[p.name,partName(p.name)])];
 const muscleIndex=[...new Set(jointList.flatMap(j=>joints[j].parts.map(p=>p.name)))].filter(n=>muscleFunction(n))
  .map(name=>({name,terms:name+' '+partTitle(name),links:related(name),description:muscleFunction(name).join('')}));
 function readingLink(item:typeof reading[number],move:string):Link{
@@ -159,7 +159,8 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
  const detail=selected.length===1?landmarks(selected[0]):undefined;
  const contributions=plan&&detail?plan.contributions(parts.find(p=>p.name===selected[0])!,segment):[];
  const purpose=detail?muscleFunction(selected[0]):undefined;
- const extent=detail?modelExtent(selected[0],true):undefined;
+ const extent=selected.length===1?modelExtent(selected[0],true):undefined;
+ const hasCostalMargin=parts.some(p=>p.name==='肋软骨');
  const hoverNote=preview&&modelExtent(preview.name,true);
  const source=selected.length===1?plan?.sourceNames.get(selected[0])??selected[0]:'';
  const links=useMemo(()=>source?related(source):[],[source]);
@@ -286,6 +287,7 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
     {links.length>0&&<div>相关动作 {links.map(l=><button key={`${l.joint}${l.index}`} aria-current={!course&&!reset&&l.joint===joint&&l.index===active} onClick={()=>{setLoaded(false);!course&&l.joint===joint?play(l.index):jump(l);}}>{linkTitle(l.joint,l.index)}</button>)}</div>}
      {!!peers.length&&<div>切换对比 {peers.map(n=><button key={n} onClick={()=>comparePart(n)}>{displayName(n)}</button>)}</div>}
    </section>}
+   {!detail&&extent&&<p className="m-extent"><b>{extent.label}：</b>{extent.text}</p>}
    {selected.length>1&&selected.map(name=>{
     const note=modelExtent(name,true);
     return note&&<p className="m-extent" key={name}><b>{partName(name)} · {note.label}：</b>{note.text}</p>;
@@ -338,7 +340,8 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
   <main className="m-stage">
    <div className="m-toolbar">
      <strong>{course?movement:`${label} · ${movement}`}{returning&&!reset?'（回中立位）':''}</strong>
-    <div>{['正面','侧面','背面'].map((name,i)=><button key={name} onClick={()=>view.current?.face(1-i)}>{name}</button>)}
+     <div>{['正面','侧面','背面'].map((name,i)=><button key={name} onClick={()=>view.current?.face(1-i)}>{name}</button>)}
+     <button title="暂停并显示当前模型全景" onClick={()=>{setPlaying(false);view.current?.overview();}}>全景</button>
     <button aria-label="复位视角" title="复位视角" onClick={()=>view.current?.reset()}><RotateCcw size={16}/></button></div>
    </div>
    <div ref={host} className="m-model">
@@ -349,6 +352,7 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
     </div>}
     {(failed||!models)&&<p role="status">{failed?'无法启动三维运动视图':error||`正在加载模型 · ${progress}%`}{(failed||error)&&<button onClick={()=>location.reload()}>重新加载</button>}</p>}
     {purpose&&<button className="m-mobile m-summary" onClick={showDetails}>{extent?`${extent.label} · 查看起止点`:purpose[0]} ›</button>}
+    {!purpose&&extent&&<button className="m-mobile m-summary" onClick={showDetails}>{extent.label} ›</button>}
     {note&&<button className="m-mobile m-summary" onClick={showDetails}>{note.name} · {note.text} ›</button>}
    </div>
    <div className="m-info">
@@ -382,7 +386,7 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
      <select aria-label="播放速度" value={speed} onChange={e=>setSpeed(+e.target.value)}>{[.25,.5,1,2].map(s=><option key={s} value={s}>{s}×</option>)}</select>
     </div>
    </section>
-    <footer>{trace?'蓝线为骨面参考点轨迹，箭头示运动方向，橙线示部分动作的转轴':compare?'蓝灰色虚影为该动作的起始骨位':'BodyParts3D · 教学示意，角度与肌肉形变为近似值'}</footer>
+    <footer>{trace?'蓝线为骨面参考点轨迹，箭头示运动方向，橙线示部分动作的转轴':compare?'蓝灰色虚影为该动作的起始骨位':hasCostalMargin?'BodyParts3D · 第8～10对肋软骨为教学重建':'BodyParts3D · 教学示意，角度与肌肉形变为近似值'}</footer>
   </main>
   <aside className={`m-parts ${drawer==='parts'?'open':''}`}>
     <div className="m-heading">{family.category==='扩展运动'?'扩展运动':label+'动作'}

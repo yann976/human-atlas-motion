@@ -1,5 +1,6 @@
 import {Matrix4,Vector3,MathUtils} from 'three';
 import {joints,type Joint} from './motion-data.ts';
+import {carryThorax,poseThorax} from './motion-thorax.ts';
 
 export type Pose=Record<string,Matrix4>;
 export const patellaRatio=.53;
@@ -71,7 +72,24 @@ export function girdle(out:Pose,lift:number,reach:number,up:number,tilt=0,intern
   .multiply(turn(ac,X,tilt));
 }
 
+export function spineTransforms(joint:Joint,index:number,a:number){
+ const out:Pose={base:new Matrix4()};
+ const name=joints[joint].actions[index].name;
+ const levels=discs[joint],parent=new Matrix4();
+ const rotation=name.endsWith('旋转');
+ const axis=name.endsWith('侧屈')?Z:rotation?Y:X;
+ const sign=['后伸','伸展','右旋转','左侧屈'].includes(name)?-1:1;
+ const weights=levels.map((_,i)=>rotation?(joint==='颈部'&&i===6?5:joint==='躯干'&&i<5?.3:1):1);
+ const total=weights.reduce((sum,n)=>sum+n,0);
+ levels.forEach(([y,z],i)=>{
+  const local=turn(mm(0,y,z),axis,sign*a*weights[i]/total);
+  out[`s${i}`]=parent.multiply(local).clone();
+ });
+ return out;
+}
+
 export function transforms(joint:Joint,index:number,a:number):Pose{
+ if(joint in discs)return carryThorax(joint,spineTransforms(joint,index,a));
  const out:Pose={base:new Matrix4()};
  const {pivot:p,actions}=joints[joint],name=actions[index].name;
  const phase=MathUtils.degToRad(a);
@@ -85,22 +103,8 @@ export function transforms(joint:Joint,index:number,a:number):Pose{
     move(mm(0,-slide*.4,slide)).multiply(turn(p,X,index<2?a:0));
  }else if(joint==='胸廓'){
   const volume=index===2?1-a/100:a/100;
-  const rise=turn(mm(0,1320,-55),X,-6*volume);
-  out.ribR=rise.clone().multiply(turn(mm(-18,1280,-55),Z,-2.5*volume));
-  out.ribL=rise.clone().multiply(turn(mm(18,1280,-55),Z,2.5*volume));
-  out.breast=rise;
+  poseThorax(out,()=>out.base,volume);
   out.dome=move(mm(0,-32*volume,0));
- }else if(joint in discs){
-  const levels=discs[joint],parent=new Matrix4();
-  const rotation=name.endsWith('旋转');
-  const axis=name.endsWith('侧屈')?Z:rotation?Y:X;
-  const sign=['后伸','伸展','右旋转','左侧屈'].includes(name)?-1:1;
-  const weights=levels.map((_,i)=>rotation?(joint==='颈部'&&i===6?5:joint==='躯干'&&i<5?.3:1):1);
-  const total=weights.reduce((sum,n)=>sum+n,0);
-  levels.forEach(([y,z],i)=>{
-   const local=turn(mm(0,y,z),axis,sign*a*weights[i]/total);
-   out[`s${i}`]=parent.multiply(local).clone();
-  });
  }else if(joint==='肩关节'){
   out.vertebrae=out.base;
   const circle=name==='环转',raisedRotation=name.startsWith('外展位');
@@ -132,6 +136,9 @@ export function transforms(joint:Joint,index:number,a:number):Pose{
   }else if(index<6)girdle(out,a*.44,-a*.18,a);
   else if(index<8)girdle(out,0,0,0,index===6?a:-a);
   else girdle(out,0,0,0,0,index===8?a:-a);
+  // Transport the relaxed humerus without adding scapular rotation twice.
+  const centre=joints.肩关节.pivot;
+  out.arm=move(centre.clone().applyMatrix4(out.blade).sub(centre));
  }else if(joint==='髋关节'){
   out.thigh=name==='环转'?turn(p,X,-15-33*Math.cos(phase)).multiply(turn(p,Z,-9-21*Math.sin(phase))):
    index<2||name==='屈膝位屈髋'?turn(p,X,index===1?a:-a):index<4?turn(p,Z,-a):turn(p,new Vector3(-.008,.421,.01),index===4?a:-a);
@@ -181,15 +188,33 @@ export function transforms(joint:Joint,index:number,a:number):Pose{
  return out;
 }
 
+// Bound the camera target, not the skeleton. A hand or a cervical joint
+// should stay legible even when the entire supporting chain is present.
+export function localFrame(joint:Joint,index:number){
+ let minY=-Infinity,maxY=Infinity;
+ if(joint==='颈部')minY=1.30;
+ if(joint==='肩胛带')minY=1.075;
+ if(joint==='胸廓')minY=1.055;
+ if(joint==='腕关节')maxY=1.19;
+ if(joint==='手指'||joint==='拇指')maxY=.91;
+ if(joint==='骨盆'){minY=.70;maxY=1.17;}
+ if(joint==='膝关节'&&index>=2)maxY=.635;
+ if(joint==='足部'||joint==='踝关节')maxY=.29;
+ if(joint==='足趾')maxY=.096;
+ return {minY,maxY};
+}
+
 export function viewingDirection(joint:Joint,name:string){
  if(name.endsWith('侧移'))return new Vector3(0,-.15,1);
  if(joint==='胸廓')return new Vector3(-.7,-.25,1);
+ if(joint==='肩关节'&&['前屈','后伸'].includes(name))return new Vector3(-1,.08,.9);
  if(name==='环转')return new Vector3(-.65,-1,.24);
  if(joint==='肩胛带'&&name==='后缩')return new Vector3(-.12,.58,-1);
  // Look from the elbow end of the shaft so the chest cannot hide the wrist.
  if(joint==='肩关节'&&['内旋','外旋'].includes(name))return new Vector3(-.32,-1,.12);
  if(name.startsWith('外展位'))return new Vector3(-1,.04,.16);
  if(joint==='膝关节'&&name.includes('旋'))return new Vector3(-.68,-.38,-1);
+ if(joint==='膝关节')return new Vector3(-1,.06,.44);
  if(joint==='髋关节'&&name.includes('旋'))return new Vector3(-.25,.32,-1);
  if(joint==='肩胛带'){
   if(['前伸','内旋','外旋'].includes(name))return new Vector3(-.6,1,-.62);

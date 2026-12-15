@@ -4,20 +4,23 @@ import {joints} from './motion-data.ts';
 import {discs,extensorWeight,type Pose} from './motion-rig.ts';
 import type {Models} from './motion-view';
 import {withThoracicOrigins} from './neck-reconstruction.ts';
+import {ids,neck,chest,ribKeys} from './motion-skeleton.ts';
 
 // Use triangle distance rather than the nearest mesh vertex: decimated long
 // bones have sparse vertices even where a tendon touches a large flat face.
-type Tree={box:T.Box3;faces:T.Triangle[];children?:[Tree,Tree]};
-function build(faces:T.Triangle[]):Tree{
+type Face=T.Triangle&{rib?:string};
+type Tree={box:T.Box3;faces:Face[];children?:[Tree,Tree];rib?:string};
+function build(faces:Face[]):Tree{
  const box=new T.Box3();
  for(const f of faces)box.expandByPoint(f.a).expandByPoint(f.b).expandByPoint(f.c);
- if(faces.length<14)return {box,faces};
+ const rib=faces[0].rib&&faces.every(f=>f.rib===faces[0].rib)?faces[0].rib:undefined;
+ if(faces.length<14)return {box,faces,rib};
  const s=box.getSize(new T.Vector3());
  const k=s.x>s.y&&s.x>s.z?'x':s.y>s.z?'y':'z';
  const centre=(f:T.Triangle)=>f.a[k]+f.b[k]+f.c[k];
  faces.sort((a,b)=>centre(a)-centre(b));
  const mid=faces.length>>1;
- return {box,faces:[],children:[build(faces.slice(0,mid)),build(faces.slice(mid))]};
+ return {box,faces:[],rib,children:[build(faces.slice(0,mid)),build(faces.slice(mid))]};
 }
 const closest=new T.Vector3();
 function distance(tree:Tree,p:T.Vector3,best=Infinity):number{
@@ -30,17 +33,45 @@ function distance(tree:Tree,p:T.Vector3,best=Infinity):number{
  for(const f of tree.faces)best=Math.min(best,f.closestPointToPoint(p,closest).distanceTo(p));
  return best;
 }
-function surfaces(parts:PartSpec[],models:Models){
- const groups=new Map<string,T.Triangle[]>();
+const shoulderOrigins=new Set(ids([...neck,...chest,3309]));
+// Query one tree per side, retaining the two closest *different* ribs.
+// A branch belonging to the nearest rib only needs to improve first place.
+interface RibPair {a:string;b:string;first:number;second:number}
+function closestRibs(tree:Tree,p:T.Vector3,pair:RibPair){
+ const limit=tree.rib===pair.a||pair.first<.001?pair.first:pair.second;
+ if(tree.box.distanceToPoint(p)>=limit)return;
+ if(tree.children){
+  const [a,b]=tree.children;
+  const first=a.box.distanceToPoint(p)<b.box.distanceToPoint(p);
+  closestRibs(first?a:b,p,pair);
+  closestRibs(first?b:a,p,pair);
+  return;
+ }
+ for(const f of tree.faces){
+  const key=f.rib!,d=f.closestPointToPoint(p,closest).distanceTo(p);
+  if(d<pair.first){
+   if(key!==pair.a){pair.b=pair.a;pair.second=pair.first;}
+   pair.a=key;pair.first=d;
+  }else if(key!==pair.a&&d<pair.second){pair.b=key;pair.second=d;}
+ }
+}
+function surfaces(parts:PartSpec[],models:Models,ribsOnly:boolean){
+ const groups=new Map<string,Face[]>();
  for(const part of parts){
-  if(part.roles[0]!=='骨骼')continue;
+  if(part.roles[0]!=='骨骼'||part.reference)continue;
   part.ids.forEach((id,i)=>{
    const key=part.drivers![i]??part.drivers![0];
-   const list=groups.get(key)??[];
+   if(ribsOnly&&!ribKeys.includes(key)||key==='vertebrae'&&!shoulderOrigins.has(id))return;
+   const group=ribsOnly?(ribKeys.indexOf(key)<12?'right':'left'):key;
+   const list=groups.get(group)??[];
    const g=models.get(id)!,pos=g.getAttribute('position'),index=g.getIndex()!.array;
    const v=Array.from({length:pos.count},(_,j)=>new T.Vector3().fromBufferAttribute(pos,j));
-   for(let j=0;j<index.length;j+=3)list.push(new T.Triangle(v[index[j]],v[index[j+1]],v[index[j+2]]));
-   groups.set(key,list);
+   for(let j=0;j<index.length;j+=3){
+    const face:Face=new T.Triangle(v[index[j]],v[index[j+1]],v[index[j+2]]);
+    if(ribsOnly)face.rib=key;
+    list.push(face);
+   }
+   groups.set(group,list);
   });
  }
  return new Map(Array.from(groups,([key,list])=>[key,build(list)]));
@@ -55,12 +86,14 @@ function spineWeights(levels:number[][],y:number):Influence{
  return {a:next?`s${next-1}`:'base',b:`s${next}`,weight:T.MathUtils.smoothstep(height,base,levels[next][0])};
 }
 function influence(trees:Map<string,Tree>,drivers:string[],point:T.Vector3):Influence{
- let first=Infinity,second=Infinity,a='base',b='base';
- for(const key of drivers){
-  const d=distance(trees.get(key)!,point,second);
-  if(d<first){second=first;b=a;first=d;a=key;}
-  else if(d<second){second=d;b=key;}
+ const pair={first:Infinity,second:Infinity,a:'base',b:'base'};
+ if(drivers[0]==='ribs')closestRibs(trees.get(point.x>0?'left':'right')!,point,pair);
+ else for(const key of drivers){
+  const d=distance(trees.get(key)!,point,pair.second);
+  if(d<pair.first){pair.second=pair.first;pair.b=pair.a;pair.first=d;pair.a=key;}
+  else if(d<pair.second){pair.second=d;pair.b=key;}
  }
+ const {a,b,first,second}=pair;
  // Preserve attachment zones. Blend only free muscle tissue between bones.
  const weight=first<.001||!Number.isFinite(second)?0:first**2/(first**2+second**2);
  return {a,b,weight};
@@ -131,9 +164,12 @@ function handComponents(source:T.BufferGeometry,id:string){
  handCache.set(source,result);
  return result;
 }
+// Rest weights depend on the source mesh and regional bone drivers, not
+// on a course's keyframes. Never share mutable positions between players.
+const weights=new WeakMap<T.BufferGeometry,Map<Joint,Influence[]>>();
 export function rigParts(joint:Joint,parts:PartSpec[],models:Models,linked=false){
  const levels=discs[joint];
- const trees=levels?new Map<string,Tree>():surfaces(parts,models);
+ let trees:Map<string,Tree>|undefined;
  return parts.flatMap(part=>part.ids.map((id,i)=>{
   const original=models.get(id)!;
   const reconstructed=joint==='颈部'&&(id==='FJ1538'||id==='FJ1538M');
@@ -155,7 +191,9 @@ export function rigParts(joint:Joint,parts:PartSpec[],models:Models,linked=false
   const acrossKnee=joint==='髋关节'&&/^(股直肌|股二头肌|半腱肌|半膜肌|缝匠肌|股薄肌|髂胫束)/.test(part.name);
   const rigid=part.roles[0]==='骨骼';
   const p=new T.Vector3(),q=new T.Vector3();
-  const skin=rigid?[]:Array.from({length:rest.count},(_,j)=>{
+  const cached=rigid||levels?undefined:weights.get(source)?.get(joint);
+  if(!rigid&&!levels&&!cached)trees??=surfaces(parts,models,joint==='胸廓');
+  const skin=rigid?[]:cached??Array.from({length:rest.count},(_,j)=>{
    p.fromBufferAttribute(rest,j);
    // The first thoracic transverse process rises above the C7 pivot.
    // Keep all six origins fixed, then blend into the native neck weights.
@@ -163,11 +201,11 @@ export function rigParts(joint:Joint,parts:PartSpec[],models:Models,linked=false
     return {a:'base',b:'s0',weight:T.MathUtils.smoothstep(p.y,1.451,1.466)};
    }
    if(joint==='胸廓'){
-    const rib=p.x<0?'ribR':'ribL';
-    if(part.name!=='膈肌')return {a:rib,b:'breast',weight:0};
+    const rib=influence(trees!,drivers,p);
+    if(part.name!=='膈肌')return rib;
     const medial=1-T.MathUtils.smoothstep(Math.abs(p.x),.048,.12);
     const dome=T.MathUtils.smoothstep(p.y,1.13,1.26)*medial;
-    return {a:p.z<-.03?'base':rib,b:'dome',weight:dome};
+    return {a:p.z<-.03?'base':rib.a,b:'dome',weight:dome};
    }
    if(part.name==='前锯肌'){
     // At the medial scapular border the rib cage is also in direct contact.
@@ -191,10 +229,12 @@ export function rigParts(joint:Joint,parts:PartSpec[],models:Models,linked=false
     return {a:'thigh',b:'base',weight:id==='FJ1444'?0:T.MathUtils.smoothstep(p.y,end-.19,end)};
    }
    if((['手指','拇指'].includes(joint)&&p.y>.883)||(joint==='足趾'&&p.y>.08))return {a:'base',b:drivers[1],weight:0};
-   return levels?spineWeights(levels,p.y):influence(trees,drivers,p);
+   return levels?spineWeights(levels,p.y):influence(trees!,drivers,p);
   });
-  if(!rigid&&joint!=='胸廓'&&drivers.length===2&&!calf&&!upperArm&&!acrossKnee&&part.name!=='阔筋膜张肌'){
-   smooth(skin,drivers,source.index!.array);
+  if(!rigid&&!levels&&!cached){
+   if(drivers.length===2&&!calf&&!upperArm&&!acrossKnee&&part.name!=='阔筋膜张肌')smooth(skin,drivers,source.index!.array);
+   const regions=weights.get(source)??new Map<Joint,Influence[]>();
+   regions.set(joint,skin);weights.set(source,regions);
   }
   const position=geometry.getAttribute('position');
   // With combined trunk and shoulder motion, the thorax is no longer a
@@ -303,8 +343,9 @@ export function rigParts(joint:Joint,parts:PartSpec[],models:Models,linked=false
     position.setXYZ(j,p.x,p.y,p.z);
    }
    position.needsUpdate=true;
-   geometry.computeVertexNormals();geometry.computeBoundingSphere();
+   // A reconstructed surface computes normals and bounds on the joined mesh.
+   if(mesh.geometry===geometry){geometry.computeVertexNormals();geometry.computeBoundingSphere();}
   }
-  return {mesh,part,apply};
+  return {id,mesh,part,apply};
  }));
 }

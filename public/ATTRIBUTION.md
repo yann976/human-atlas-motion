@@ -19,7 +19,7 @@ The motion player in this adaptation adds illustrative joint transforms, muscle 
 
 The motion player includes procedural teaching reconstructions of selected attachment segments in the neck, back, shoulder girdle, thoracic wall, hand and foot. These use approximate landmarks on BodyParts3D, including T1–T6 for semispinalis capitis. The added profiles, attachment areas and motion are illustrative, not measured or supplied by DBCLS. Isolated views of biceps brachii and flexor carpi ulnaris reuse distal tendon faces from the other head. The whole-body atlas retains the source meshes.
 
-The movement library also reposes BodyParts3D bones and muscle surfaces for multi-axis and linked movement demonstrations. Contralateral limbs in the linked skeleton are reflected copies. The authored keyframes, timing, muscle associations and illustrative deformation are not motion capture data from DBCLS.
+The movement library also reposes BodyParts3D bones and muscle surfaces for multi-axis and linked movement demonstrations. Regional skeletons include source craniofacial, dental, costal cartilage and intervertebral disc meshes. Contralateral limbs in the linked skeleton are reflected copies. The first seven pairs of costal cartilages use source meshes; pairs 8–10 are procedural teaching reconstructions of the costal margins. Rib movement and cartilage deformation are approximated using atlas landmarks. The authored keyframes, timing, muscle associations and illustrative deformation are not motion capture data from DBCLS.
 
 ## Historical assets (not included in the current release)
 

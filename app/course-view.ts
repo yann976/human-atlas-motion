@@ -2,8 +2,8 @@ import * as T from 'three';
 import {bodyPose,localPose} from './course-rig.ts';
 import {interpolate,segmentComponents,type Course} from './movement-courses.ts';
 import {joints,roleFor,type Joint,type PartSpec,type Role} from './motion-data.ts';
-import {transforms,viewingDirection,type Pose} from './motion-rig.ts';
-import {spineLevels} from './motion-library.ts';
+import {localFrame,transforms,viewingDirection,type Pose} from './motion-rig.ts';
+import {spineLevels,discBelow,chest} from './motion-skeleton.ts';
 import type {createRig,Models} from './motion-view.ts';
 
 const parentId:Record<Joint,number>={
@@ -13,8 +13,10 @@ const parentId:Record<Joint,number>={
 };
 const boneLabels=new Map<string,string>();
 const column=[...spineLevels.躯干,...spineLevels.颈部];
+const thoracolumbar=new Set(['FJ'+chest[0],'FJ'+discBelow.get(chest[0])]);
 for(const j of ['肩关节','颈部','颞下颌关节','腰椎','胸椎','胸廓','手指','拇指','髋关节','足趾','踝关节','骨盆'] as Joint[]){
  for(const p of joints[j].parts)if(p.roles[0]==='骨骼')for(const id of p.ids){
+  if(p.reference&&!['椎间盘','上牙列','下牙列'].includes(p.name))continue;
   const label=boneLabels.get(id);
   if(!label||p.name.length<label.length)boneLabels.set(id,p.name);
  }
@@ -24,14 +26,15 @@ export function coursePlan(c:Course){
  const focus=new Set(c.components.map(v=>v.joint));
  const descending=/^(深蹲|前蹲|半蹲|宽距深蹲|过顶深蹲|坐下|低处取物|弯腰拾物|罗马尼亚硬拉|单腿硬拉|早安式体前屈|弓步蹲|侧弓步)$/.test(c.name);
  const combined=c.group==='组合运动'&&focus.size===1?c.components[0].joint:undefined;
- // Girdle, shoulder and hip rigs have only the moving limb. When the
- // torso is present use the paired skeleton, retaining the local muscle set.
+ // Shoulder and hip combinations use the linked chain for elbow/knee
+ // positioning, retaining the local muscle set.
  const local=combined&&!['肩关节','肩胛带','髋关节'].includes(combined)?combined:undefined;
  const regional=c.group==='特定体位'&&focus.size===1;
  const unilateral=c.mode==='单侧'&&!c.left;
  const within=(...js:Joint[])=>unilateral&&[...focus].every(j=>js.includes(j));
  const only=(...js:Joint[])=>[...focus].every(j=>js.includes(j));
  const axial=c.mode!=='仰卧'&&c.mode!=='俯卧'&&only('骨盆','腰椎','躯干','胸椎','胸廓','上颈椎','颈部','颞下颌关节');
+ const wholeTrunk=axial&&(focus.has('腰椎')||focus.has('躯干')||focus.has('骨盆'));
  const calf=only('踝关节','足部','足趾');
  const head=only('上颈椎','颈部','颞下颌关节');
  const girdle=only('肩胛带');
@@ -40,26 +43,26 @@ export function coursePlan(c:Course){
  const upper=within('肩胛带','肩关节','肘关节','前臂','腕关节','手指','拇指','颈部','上颈椎','胸廓','胸椎','颞下颌关节');
  const bones=new Map<string,PartSpec>();
  const boneRows=local?[]:bodyPose(c,0).flatMap(({id,region,left},i)=>{
+  const lowerLimb=['髋关节','踝关节','足部','足趾'].includes(region);
   if(close&&left)return [];
-  if(upper&&['髋关节','踝关节','足部','足趾'].includes(region))return [];
+  if(upper&&lowerLimb)return [];
   if(upper&&!focus.has('胸椎')&&!focus.has('胸廓')&&['骨盆','腰椎'].includes(region))return [];
-  if(lower&&id!=='FJ3156'&&!['骨盆','腰椎','髋关节','踝关节','足部','足趾'].includes(region))return [];
+  if(lower&&!thoracolumbar.has(id)&&!['骨盆','腰椎','髋关节','踝关节','足部','足趾'].includes(region))return [];
   if(close&&!['腕关节','手指','拇指','前臂','肘关节','肩关节'].includes(region))return [];
   if(within('颞下颌关节')&&!['颈部','颞下颌关节'].includes(region))return [];
   const label=boneLabels.get(id)??region;
   const paired=!close&&['肩关节','肘关节','前臂','腕关节','手指','拇指','髋关节','踝关节','足部','足趾'].includes(region);
-  const name=(left?'左':paired?'右':'')+label;
+  const name=paired?(left?'左':'右')+label.replace(/^[左右]/,''):close?label.replace(/^右/,''):label;
   const part:PartSpec=bones.get(name)??{name,ids:[],binding:'fixed',roles:['骨骼','骨骼']};
   part.ids.push(id);bones.set(name,part);
-  const frame=unilateral&&left?false:
-   c.name==='伏案低头'?['颈部','胸椎','胸廓','肩关节','肘关节','前臂','腕关节','手指','拇指'].includes(region):
+  const frame=unilateral&&left&&calf?false:
+   c.name==='伏案低头'?['颈部','颞下颌关节','胸椎','胸廓','肩关节','肘关节','前臂','腕关节','手指','拇指'].includes(region):
    close?['腕关节','手指','拇指'].includes(region)||(focus.has('前臂')||focus.has('肘关节'))&&['肘关节','前臂','肩关节'].includes(region):
    calf?['足趾','踝关节','足部'].includes(region)||regional&&region==='髋关节':
    head?['颈部','颞下颌关节'].includes(region):
-   axial?['胸椎','胸廓','腰椎'].includes(region)||focus.has('骨盆')&&region==='骨盆'||
-    (focus.has('颈部')||focus.has('上颈椎'))&&region==='颈部':
-   girdle?['FJ3384','FJ3362'].includes(id)||region==='胸廓'||region==='颈部':
-   only('肩关节','前臂')?['肩关节','肘关节','前臂','腕关节','手指','拇指'].includes(region):true;
+   wholeTrunk?!lowerLimb:
+   axial?['颈部','颞下颌关节','胸椎','胸廓','腰椎'].includes(region):
+   girdle?['肩关节','胸廓','颈部','颞下颌关节'].includes(region):true;
   return [{part,id,i,frame,left}];
  });
  const groups=new Map<Joint,Set<PartSpec>>();
@@ -149,15 +152,13 @@ export function coursePlan(c:Course){
   return '';
  });
  // Restrict camera fitting only. Retain distant anatomy for orbit and zoom.
- let minY=-Infinity,maxY=Infinity;
+ let {minY,maxY}=local?localFrame(local,c.components[0].index):{minY:-Infinity,maxY:Infinity};
  if(local==='颈部')minY=1.34;
- if(local==='胸椎'||c.name==='胸腹联合吸气')minY=1.08;
- if(local==='腰椎')maxY=1.235;
+ if(local==='胸椎'||!local&&axial&&!wholeTrunk&&!head&&c.name!=='伏案低头')minY=localFrame('胸廓',0).minY;
  if(local==='骨盆'){minY=.74;maxY=1.06;}
- if(local==='颞下颌关节'||c.name==='咀嚼循环'){minY=1.435;maxY=1.625;}
- if(girdle){minY=1.16;maxY=1.59;}
+ if(local==='颞下颌关节'||c.name==='咀嚼循环')minY=1.435;
+ if(girdle)minY=localFrame('肩胛带',0).minY;
  if(!local&&calf&&regional)maxY=.56;
- if(!local&&axial&&c.name!=='伏案低头'&&!focus.has('骨盆')&&!focus.has('腰椎')&&focus.has('颈部'))minY=1.125;
  return {c,local,combined,parts,boneRows,groups,role,regional,segments,contributions,antagonistNotes,minY,maxY,mirrors,sourceNames};
 }
 export type CoursePlan=ReturnType<typeof coursePlan>;
@@ -209,14 +210,14 @@ export function courseRig(models:Models,plan:CoursePlan,build:typeof createRig){
   const mesh=new T.Mesh(models.get(id)!.clone(),new T.MeshStandardMaterial({roughness:.72}));
   if(!mesh.geometry.hasAttribute('normal'))mesh.geometry.computeVertexNormals();
   mesh.matrixAutoUpdate=false;mesh.userData.skipFrame=!frame;
-  return {mesh,part};
+  return {id,mesh,part};
  });
  const parts=[...bones];
  const layers=Array.from(plan.groups,([j,selected])=>{
   const rig=build(models,j,selected);
   const surfaces=rig.parts.filter(p=>selected.has(p.part));
   parts.push(...surfaces);
-  const copies=surfaces.flatMap(({part,mesh})=>{
+  const copies=surfaces.flatMap(({id,part,mesh})=>{
    const twin=plan.mirrors.get(part);
    if(!twin)return [];
    // Reuse the deformed buffers but give each side its own draw range,
@@ -227,22 +228,16 @@ export function courseRig(models:Models,plan:CoursePlan,build:typeof createRig){
    const copy=new T.Mesh(geometry,mesh.material.clone());
    copy.matrixAutoUpdate=false;
    if(mesh.userData.shared)copy.userData.shared={...mesh.userData.shared,owner:'左'+mesh.userData.shared.owner};
-   parts.push({part:twin,mesh:copy});
+   parts.push({id,part:twin,mesh:copy});
    return [{mesh,copy}];
   });
   const drivers=new Map<string,string>();
-  for(const part of joints[j].parts)if(part.roles[0]==='骨骼'&&part.drivers)
+  for(const part of joints[j].parts)if(part.roles[0]==='骨骼'&&!part.reference&&part.drivers)
    part.ids.forEach((id,i)=>{
     const key=part.drivers![i]??part.drivers![0];
     if(!drivers.has(key))drivers.set(key,id);
    });
-  const references=rig.parts.filter(p=>p.part.roles[0]==='骨骼');
-  const offsets=new Map<PartSpec,number>();
-  const anchors=references.map(({part,mesh})=>{
-   const i=offsets.get(part)??0;
-   offsets.set(part,i+1);
-   return {mesh,id:part.ids[i]};
-  });
+  const anchors=rig.parts.filter(p=>p.part.roles[0]==='骨骼');
   return {rig,surfaces,drivers,j,anchors,copies};
  });
  function apply(_:number,value:number,bonesOnly=false){

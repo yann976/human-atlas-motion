@@ -1,7 +1,9 @@
 import {Matrix4,Vector3,MathUtils} from 'three';
 import {joints,type Joint} from './motion-data.ts';
-import {transforms,girdle,patellaRatio,type Pose} from './motion-rig.ts';
+import {transforms,spineTransforms,girdle,patellaRatio,type Pose} from './motion-rig.ts';
 import {interpolate,type Frame,type Course} from './movement-courses.ts';
+import {discBelow,spineLevels,skull,upperTeeth,lowerTeeth,ids,movingThorax,wrist,palm,tarsus,metatarsus} from './motion-skeleton.ts';
+import {carryThorax,poseThorax} from './motion-thorax.ts';
 
 const X=new Vector3(1,0,0),Y=new Vector3(0,1,0),Z=new Vector3(0,0,1);
 const identity=new Matrix4(),mirror=new Matrix4().makeScale(-1,1,1);
@@ -13,7 +15,7 @@ function turn(j:Joint,axis:Vector3,a=0){
 }
 const chain=(...ms:Matrix4[])=>ms.reduce((m,v)=>m.multiply(v),new Matrix4());
 function spine(j:'颈部'|'胸椎'|'腰椎'|'躯干',x=0,y=0,z=0){
- const poses=[x,y,z].map((a,i)=>transforms(j,2*i+Number(a<0),Math.abs(a)));
+ const poses=[x,y,z].map((a,i)=>spineTransforms(j,2*i+Number(a<0),Math.abs(a)));
  const out:Pose={base:identity};
  // Compose relative rotations at each disc, not three whole-spine transforms.
  let parent=identity;
@@ -44,9 +46,9 @@ export function localPose(j:Joint,f:Frame):Pose{
  const p:Pose={base:identity,vertebrae:identity};
  switch(j){
   case '颈部':return spine(j,f.neck,f.neckSide,f.neckTurn);
-  case '躯干':return spine(j,f.trunk,f.side,f.turn);
-  case '胸椎':return spine(j,f.chest,f.chestSide,f.chestTurn);
-  case '腰椎':return spine(j,f.low,f.lowSide,f.lowTurn);
+  case '躯干':return carryThorax(j,spine(j,f.trunk,f.side,f.turn));
+  case '胸椎':return carryThorax(j,spine(j,f.chest,f.chestSide,f.chestTurn));
+  case '腰椎':return carryThorax(j,spine(j,f.low,f.lowSide,f.lowTurn));
   case '上颈椎':{
    p.atlas=transforms(j,2,f.atlas??0).atlas;
    p.head=chain(p.atlas,turn(j,X,f.nod));break;
@@ -84,6 +86,8 @@ export function localPose(j:Joint,f:Frame):Pose{
  return p;
 }
 type Bone={id:string;matrix:Matrix4;region:Joint;left:boolean};
+const cranium=ids([...skull,...upperTeeth]),mandible=ids([3289,...lowerTeeth]);
+const fixedPalm=ids([...wrist,...palm.slice(0,3)]),midfoot=ids([...tarsus,...metatarsus]);
 // Reuse atlas coordinates for the whole chain. The opposite limbs are a
 // reflected teaching copy, not an independent scan of the left side.
 export function bodyPose(course:Course,t:number){
@@ -95,8 +99,12 @@ export function bodyPose(course:Course,t:number){
  function put(region:Joint,ids:string[],matrix:Matrix4,left=false){
   for(const id of ids)bones.push({region,id,matrix,left});
  }
+ function vertebra(region:'腰椎'|'胸椎'|'颈部',id:number,matrix:Matrix4){
+  const disc=discBelow.get(id);
+  put(region,ids(disc?[id,disc]:[id]),matrix);
+ }
  function attach(j:Joint,base:Matrix4,pose:Pose,drivers?:string[],left=false){
-  for(const part of joints[j].parts)if(part.roles[0]==='骨骼')part.ids.forEach((id,i)=>{
+  for(const part of joints[j].parts)if(part.roles[0]==='骨骼'&&!part.reference)part.ids.forEach((id,i)=>{
    const key=part.drivers![i]??part.drivers![0];
    if(drivers?!drivers.includes(key):key==='base')return;
    put(j,[id],chain(base,pose[key]),left);
@@ -108,30 +116,31 @@ export function bodyPose(course:Course,t:number){
  const lumbar=spine('腰椎',(f.low??0)+(f.trunk??0)*.4,(f.lowSide??0)+(f.side??0)*.4,(f.lowTurn??0)+(f.turn??0)*.15);
  const thorax=spine('胸椎',(f.chest??0)+(f.trunk??0)*.6,(f.chestSide??0)+(f.side??0)*.6,(f.chestTurn??0)+(f.turn??0)*.85);
  const back=chain(root,lumbar.s4),top=chain(back,thorax.s11);
- const breath=localPose('胸廓',f);
+ const cage=poseThorax({},i=>chain(back,thorax['s'+i]),(f.air??0)/100);
  for(const [j,base,pose] of [['腰椎',root,lumbar],['胸椎',back,thorax]] as const){
-  joints[j].parts[0].ids.forEach((id,i)=>put(j,[id],chain(base,pose['s'+i])));
+  spineLevels[j].forEach((id,i)=>vertebra(j,id,chain(base,pose['s'+i])));
  }
- for(const part of joints.胸廓.parts){
-  const key=part.drivers![0];
-  if(part.roles[0]!=='骨骼'||key==='base')continue;
-  part.ids.forEach((id,i)=>put('胸廓',[id],chain(back,thorax['s'+(key==='breast'?8:i)],breath[key])));
- }
+ for(const part of movingThorax)part.ids.forEach((id,i)=>
+  put('胸廓',[id],cage[part.drivers![i]??part.drivers![0]]));
  const neck=localPose('颈部',f),upper=localPose('上颈椎',f);
- joints.颈部.parts[0].ids.forEach((id,i)=>put('颈部',[id],chain(top,neck['s'+i],i===6?upper.atlas:identity)));
+ spineLevels.颈部.forEach((id,i)=>vertebra('颈部',id,chain(top,neck['s'+i],i===6?upper.atlas:identity)));
  const head=chain(top,neck.s6,upper.head);
- put('颈部',joints.颈部.parts[1].ids,head);
+ put('颈部',cranium,head);
  put('颞下颌关节',['FJ3201'],chain(top,neck.s3));
- put('颞下颌关节',['FJ3289'],chain(head,localPose('颞下颌关节',f).jaw));
+ put('颞下颌关节',mandible,chain(head,localPose('颞下颌关节',f).jaw));
+ const relaxed=course.mode==='单侧'&&!course.left&&course.components.every(({joint})=>
+  joint in spineLevels||['骨盆','胸廓','上颈椎','颞下颌关节'].includes(joint));
  let pin=identity;
  for(const left of [false,true]){
   const v=left?other:f,reflection=left?mirror:identity;
-  const shoulder=localPose('肩关节',v),base=chain(top,reflection);
-  attach('肩关节',base,shoulder,['blade','arm','clavicle'],left);
+  const shoulder=localPose('肩关节',v),girdleBase=chain(cage.breast,reflection);
+  attach('肩关节',girdleBase,shoulder,['blade','clavicle'],left);
+  const base=relaxed?chain(left?cage.restL:cage.restR,reflection):girdleBase;
+  attach('肩关节',base,shoulder,['arm'],left);
   const fore=chain(base,shoulder.fore),radius=chain(fore,transforms('前臂',0,v.fore??0).radius);
   put('肘关节',['FJ3391'],fore,left);put('前臂',['FJ3349'],radius,left);
   const hand=chain(radius,localPose('腕关节',v).hand);
-  for(const part of joints.手指.parts)if(['腕骨','第2～4掌骨'].includes(part.name))put('腕关节',part.ids,hand,left);
+  put('腕关节',fixedPalm,hand,left);
   const digits=fingers(v);
   if(!left&&['指尖捏取','三指捏笔','侧捏钥匙'].includes(course.name)){
    const relaxed=fingers({grip:18*t});
@@ -145,7 +154,7 @@ export function bodyPose(course:Course,t:number){
   const ankle=chain(leg,hip.shin,transforms('踝关节',0,v.ankle??0).foot);
   const foot=chain(ankle,transforms('足部',0,v.foot??0).foot);
   put('踝关节',['FJ3385'],ankle,left);
-  put('足部',[...joints.足趾.parts[0].ids.slice(1),...joints.足趾.parts[1].ids],foot,left);
+  put('足部',midfoot,foot,left);
   attach('足趾',foot,fingers(v,true),undefined,left);
   if(!left){
    const hang=course.mode==='悬垂',prone=course.mode==='俯卧'&&course.name.includes('俯卧撑');

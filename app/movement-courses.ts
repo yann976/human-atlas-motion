@@ -235,7 +235,7 @@ rows('日常功能',[
  ['转身回望',{},{twist:10,chestTurn:25,neckTurn:40},'骨盆、胸廓与头颈依次分担转角。'],
  ['侧身取物',{},{side:16,chestTurn:12,out:68,elbow:15},'躯干侧屈，手向身体外侧伸出。'],
  ['仰头看高处',{},{nod:-9,neck:-24,chest:-8},'上颈椎、颈椎与胸椎共同后伸。'],
- ['系鞋带',{...sit,fore:70},{...sit,fore:70,hip:128,tilt:45,trunk:42,arm:74,out:-10,elbow:7,neck:16},'示范坐姿俯身靠近鞋面的准备阶段，观察髋与躯干屈曲，不演示手指打结。','双侧'],
+ ['系鞋带',{...sit,fore:70},{...sit,fore:70,hip:128,tilt:45,trunk:42,arm:67,out:-10,elbow:7,neck:16},'示范坐姿俯身靠近鞋面的准备阶段，观察髋与躯干屈曲，不演示手指打结。','双侧'],
  ['盘腿准备',sit,{...sit,hip:98,wide:30,rotate:-36,knee:104},'髋外展外旋，使膝部向侧方打开。'],
  ['足趾抓地',{},{toe:14,curl:26,foot:4},'趾根与趾间关节共同屈曲。'],
  ['跨步摆臂',{arm:-20,hip:24,knee:15},{arm:24,hip:-10,knee:8},'同侧臂与腿反向摆动。','交替'],
@@ -244,7 +244,7 @@ rows('日常功能',[
 // adjustment is postural, not an additional lifting task.
 const desk={hip:90,knee:90,arm:26,elbow:55,fore:148};
 const bow={neck:22,chest:12,nod:6};
-add('日常功能','伏案低头',[desk,{...desk,...bow,arm:38}],
+add('日常功能','伏案低头',[desk,{...desk,...bow,arm:35}],
  '坐姿，双前臂向前平放。轻收下颌，颈椎和胸椎逐渐前屈。蓝色伸肌在方向上拮抗屈曲，缓慢低头时也可离心控制，保持姿势时可等长发力。','双侧',undefined,bow);
 const walk:Frame[]=[{hip:26,knee:6,arm:-19},{hip:8,knee:15,ankle:7,arm:0},{hip:-10,knee:9,ankle:10,arm:22},{hip:12,knee:56,ankle:-8,arm:1},{hip:26,knee:6,arm:-19}];
 const run:Frame[]=[{hip:42,knee:28,elbow:86,arm:-33},{hip:15,knee:42,ankle:16,elbow:92},{hip:-14,knee:36,ankle:-20,elbow:80,arm:40},{hip:32,knee:95,elbow:88},{hip:42,knee:28,elbow:86,arm:-33}];

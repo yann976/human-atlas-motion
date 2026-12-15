@@ -10,9 +10,11 @@ import {joints} from '../app/motion-data.ts';
 
 const root=new URL('../public/',import.meta.url);
 const atlas=JSON.parse(await readFile(new URL('models/atlas.json',root)));
+const skull=new Set(atlas.concepts.find(c=>c.name==='skull').elements);
+const boneIds=new Set(Object.values(joints).flatMap(r=>r.parts.filter(p=>p.roles[0]==='骨骼').flatMap(p=>p.ids)));
 const points=new Map();
 for(const [chunk,c] of atlas.chunks.entries()){
- const bones=atlas.parts.filter(p=>p.chunk===chunk&&p.system==='skeletal');
+ const bones=atlas.parts.filter(p=>p.chunk===chunk&&boneIds.has(p.id));
  if(!bones.length)continue;
  const data=await readFile(new URL(c.url.slice(1),root));
  for(const p of bones){
@@ -40,9 +42,10 @@ function measure(c){
  for(const frame of frames)for(const [i,{id,matrix}] of frame.entries()){
   for(const v of points.get(id)){
    p.copy(v).applyMatrix4(matrix);
-   if(p.y<plan.minY||p.y>plan.maxY)continue;
-   if(plan.local==='腕关节'&&p.y>1.19||plan.local==='手指'&&p.y>.91||plan.local==='足趾'&&p.y>.096||
-     plan.local==='肩胛带'&&(p.y<1.12||p.y>1.60))continue;
+   if(p.y<plan.minY||p.y>plan.maxY){
+    assert(!skull.has(id),`${c.name} 取景截去颅骨或下颌骨 ${id}`);
+    continue;
+   }
    delta.copy(v).applyMatrix4(frames[0][i].matrix).sub(p).projectOnPlane(dir);
    travel=Math.max(travel,delta.length());
    box.expandByPoint(p.set(p.dot(right),p.dot(up),p.dot(dir)));

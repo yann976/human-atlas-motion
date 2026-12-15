@@ -6,6 +6,7 @@ import {Vector3} from 'three';
 import {directory,basicCourse,familyOf,variation} from '../app/course-index.ts';
 import {coursePlan} from '../app/course-view.ts';
 import {transforms} from '../app/motion-rig.ts';
+import {checkCoverage,checkPose,localBones} from './skeleton-audit.mjs';
 
 const ids=new Set(Object.values(joints).flatMap(r=>r.parts.flatMap(p=>p.ids)));
 for(const [j,n,still,moving] of [
@@ -45,13 +46,19 @@ for(const c of courses){
   const r=joints[joint];
   assert(r.actions[index]&&muscles.every(m=>r.parts.some(p=>p.name===m)),c.name);
  }
- if(!c.frames.length)continue;
+ if(!c.frames.length){
+  const j=c.components[0].joint;
+  checkCoverage(c.name,[j],localBones(joints[j].parts));
+  continue;
+ }
  const plan=coursePlan(c);
+ const rows=plan.local?localBones(plan.parts):plan.boneRows;
+ checkCoverage(c.name,c.components.map(v=>v.joint),rows);
  const names=new Set(plan.parts.map(p=>p.name));
  for(const i of plan.segments.keys())assert(plan.parts.some(p=>plan.role(p,i)==='拮抗肌')||plan.antagonistNotes[i],`${c.name} 阶段 ${i} 未解释拮抗作用`);
  for(const v of c.components)for(const n of [...v.muscles,...v.opposed])
   assert(names.has(n)||n.startsWith('右')&&names.has(n.slice(1)),`${c.name} 缺少 ${n}`);
- if(plan.boneRows.length&&names.has('肋骨')){
+ if(plan.boneRows.length&&names.has('右肋骨')){
   for(const side of ['左','右'])for(const bone of ['肩胛骨','锁骨','肱骨','桡骨','尺骨','腕骨'])
    assert(names.has(side+bone),`${c.name} 缺少 ${side+bone}`);
  }
@@ -94,13 +101,13 @@ for(const c of courses){
    const palm=axis.clone().cross(across).transformDirection(right(3361));
    assert(palm.z>.85&&axis.transformDirection(right(3361)).y>.82,`推门掌面或手指方向错误 ${t}`);
   }
-  for(const {id,matrix,left} of bones){
+  for(const {id,matrix} of bones){
    assert(ids.has(id)&&matrix.elements.every(Number.isFinite),`${c.name} ${id}`);
-   assert(Math.abs(matrix.determinant()-(left?-1:1))<1e-6,c.name);
   }
-  for(const [j,a,b] of [['肩关节',3384,3368],['肘关节',3368,3391],['髋关节',3152,3365],['膝关节',3365,3387],['踝关节',3387,3385]]){
-   const centre=joints[j].pivot;
-   assert(centre.clone().applyMatrix4(right(a)).distanceTo(centre.clone().applyMatrix4(right(b)))<1e-6,`${c.name} ${j} 脱离`);
+  checkPose(c.name,bones);
+  if(plan.local){
+   const pose=localPose(plan.local,interpolate(c.frames,t));
+   checkPose(c.name,rows.map(({id,driver})=>({id,matrix:pose[driver]})),plan.local);
   }
   if(c.group==='组合运动'){
    const j=c.components[0].joint,p=localPose(j,interpolate(c.frames,t));
@@ -121,4 +128,4 @@ for(const c of courses){
  }
  assert.equal(moving,!c.hold,c.name);
 }
-console.log(`Checked ${courses.length} courses: components, pose drivers, joint contacts, stationary holds and squat anchoring.`);
+console.log(`Checked ${courses.length} courses: regional skeletons, components, pose drivers, bilateral contacts, stationary holds and squat anchoring.`);

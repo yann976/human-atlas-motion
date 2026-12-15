@@ -47,6 +47,10 @@ const additions:Record<string,string>={
  肋间最内肌:'补示上、下端肋间隙的局部深层肌束。此层并非连续整片，各肋间隙的发育程度不同。',
 };
 export function modelExtent(name:string,player=false){
+ if(player&&name==='肋软骨')return {
+  label:'第8～10对肋软骨为教学重建',
+  text:'第1～7对来自原图谱。第8～10对示意连接上方肋软骨、形成肋弓的常见形态，连接位置和形变为近似值。第11、12肋前端游离。',
+ };
  if(player&&name.endsWith('头半棘肌'))return {
   label:'胸椎段为教学重建',
   text:'原模型仅到颈胸交界。图中从第1～6胸椎横突向上汇入肌腹的部分为补建示意，肌束形态和附着范围为近似值。',

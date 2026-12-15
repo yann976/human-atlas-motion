@@ -151,7 +151,7 @@ export function auditAttachments(joint,rig,part,models){
  const refs=references.get(key);
  assert(refs,`缺少附着参照：${part.name}`);
  const muscles=rig.parts.filter(p=>p.part===part).map(p=>boxes(p.mesh.geometry));
- const present=new Set(rig.parts.flatMap(p=>p.part.ids));
+ const present=new Set(rig.parts.map(p=>p.id));
  const gaps=[];
  for(const [end,targets] of refs.entries())for(const target of targets){
   if(target===null)continue; // central tendon is part of the diaphragm

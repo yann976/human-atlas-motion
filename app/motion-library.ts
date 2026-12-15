@@ -1,5 +1,8 @@
 import {Vector3} from 'three';
 import type {Joint,PartSpec} from './motion-data';
+import {type Id,ids,bone,reference,neck,chest,lumbar,spineLevels,spinalDiscs,headBones,
+ rightRibs,leftRibs,cartilage,sternum,pelvis,fixedArms,relaxedArms,movingThorax,armReference,wrist,palm,fingers,thumb,rightHand,
+ toes,tarsus,metatarsus,sesamoids,hipFoot,leftLeg,lowerLeg} from './motion-skeleton.ts';
 
 export interface Action {
  name:string;max:number;note:string;active:string[];assist:string[];opposed:string[];reverse:boolean;stable:string[];
@@ -22,11 +25,6 @@ const adductors='拇收肌斜头 拇收肌横头';
 const plantarInterossei='第一足底骨间肌 第二足底骨间肌 第三足底骨间肌';
 const toeLumbricals='第一足蚓状肌 第二足蚓状肌 第三足蚓状肌 第四足蚓状肌';
 const halluxFlexors='足拇短屈肌内侧头 足拇短屈肌外侧头',halluxAdductors='足拇收肌斜头 足拇收肌横头';
-type Id=number|string;
-const ids=(list:Id[])=>list.map(i=>`FJ${i}`);
-function bone(name:string,driver:string,...list:Id[]):PartSpec{
- return {name,ids:ids(list),roles:['骨骼','骨骼'],binding:'fixed',drivers:[driver]};
-}
 function muscle(name:string,drivers:string,...list:Id[]):PartSpec{
  return {name,ids:ids(list),roles:['相关肌','相关肌'],binding:'fixed',drivers:words(drivers)};
 }
@@ -34,25 +32,14 @@ const point=(x:number,y:number,z:number)=>new Vector3(x,y,z).multiplyScalar(.001
 function region(hash:string,pivot:Vector3,parts:PartSpec[],actions:Action[]):Region{
  return {hash,pivot,parts,actions,axis:new Vector3(1,0,0),target:pivot,half:.3,max:actions[0].max};
 }
-const neck=[3172,3170,3167,3164,3161,3177,3176];
-const chest=[3156,3155,3154,3175,3174,3173,3171,3169,3166,3163,3160,3158];
-const lumbar=[3168,3165,3162,3159,3157];
-const rightRibs=[3332,3331,3330,3348,3347,3346,3344,3342,3340,3338,3336,3334];
-const leftRibs=[3227,3226,3225,3236,3235,3234,3233,3232,3231,3230,3229,3228];
-const sternum=[3178,3153,3290];
-const skull=[3309,3200,3380,3274,3386,3281,3394,3375,3269,3392,3287,3199,3378,3272,3273,3379];
-const thorax=bone('胸廓','base',...rightRibs,3333,3335,3337,3339,3341,3343,3345,...sternum);
-const pelvis=bone('骨盆','base',3152,3288,3393);
-const wrist=[3361,3367,3374,3382,3383,3388,3389,3390];
-const palm=[3352,3354,3356,3358];
-export const fingers=[[3322,3303,3193],[3325,3306,3196],[3326,3292,3197],[3323,3304,3194]];
-export const toes=[[3310,3192],[3319,3300,3189],[3320,3301,3190],[3321,3302,3191],[3324,3305,3195]];
-const thumb=[3350,3327,3198];
-const tarsus=[3360,3364,3370,3373,3377,3308];
-const metatarsus=[3351,3353,3355,3357,3359];
-const sesamoids=[3372,3376];
-export const kneeFoot:PartSpec={name:'前足与中足',ids:ids([...tarsus.slice(1),...metatarsus,...sesamoids,...toes.flat()]),roles:['骨骼','骨骼'],binding:'moving'};
-const hand=bone('手骨','hand',...wrist,...palm,...fingers.flat(),...thumb);
+const thorax=[bone('右肋骨','base',...rightRibs),reference('左肋骨','base',...leftRibs),
+ bone('胸骨','base',...sternum),bone('肋软骨','base',...cartilage)];
+const shoulderFrame=[...thorax,bone('胸椎','vertebrae',...chest),bone('颈椎','vertebrae',...neck),
+ spinalDiscs([...chest,...neck],'vertebrae'),...headBones('vertebrae'),
+ bone('右肩胛骨','blade',3384),bone('右锁骨','clavicle',3362),...armReference('左','base')];
+export const kneeFoot:PartSpec={name:'右前足与中足',ids:ids([...tarsus.slice(1),...metatarsus,...sesamoids,...toes.flat()]),roles:['骨骼','骨骼'],binding:'moving'};
+const hand=bone('手骨','hand',...rightHand);
+const fixedGirdle=[reference('肩胛骨','base',3384),reference('锁骨','base',3362)];
 const forearm=[bone('桡骨','base',3349),bone('尺骨','base',3391)];
 const retinaculum=(driver:string):PartSpec=>({...muscle('屈肌支持带',driver,1471),roles:['筋膜','筋膜']});
 const leg=[bone('胫骨','base',3387),bone('腓骨','base',3366)];
@@ -67,7 +54,7 @@ const footParts=[
  muscle('趾长伸肌','base foot',1406),muscle('足拇长伸肌','base foot',1408),
  muscle('比目鱼肌','base foot',1437),
  muscle('腓肠肌外侧头','base foot',1394),muscle('腓肠肌内侧头','base foot',1397),
- muscle('跖肌','base foot',1429),bone('股骨','base',3365),
+ muscle('跖肌','base foot',1429),bone('股骨','base',3365),reference('髌骨','base',3381),
  muscle('趾长屈肌','base foot',1414),muscle('足拇长屈肌','base foot',1415),
  {...muscle('跟腱','base foot',1405),roles:['肌腱','肌腱']} as PartSpec,
 ];
@@ -89,7 +76,6 @@ const palmAdductors='第一骨间掌侧肌 第二骨间掌侧肌 第三骨间掌
 const fingerAbductors='第一骨间背侧肌 第四骨间背侧肌 小指展肌';
 
 // Levels run caudal to cranial. A rib pair is driven by its matching vertebra.
-export const spineLevels={颈部:neck,胸椎:chest,腰椎:lumbar,躯干:[...lumbar,...chest]};
 type Spine=keyof typeof spineLevels;
 function bilateral(name:string,driver:string,right:number,left:Id=`${right}M`){
  return [muscle('右'+name,driver,right),muscle('左'+name,driver,left)];
@@ -101,9 +87,8 @@ function spine(name:Spine,hash:string,pivot:Vector3,ranges:number[]){
  const tags=levels.map((_,i)=>`s${i}`),top=tags[tags.length-1];
  const parts:PartSpec[]=[{...bone(name==='躯干'?'胸腰椎':isNeck?'颈椎':name,'',...levels),drivers:tags}];
  if(isNeck){
-   parts.push(bone('颅骨',top,...skull),bone('下颌骨',top,3289),
-   bone('第1～8胸椎','base',...chest.slice(-8)),
-   bone('胸廓上部','base',3334,3228,3336,3229,3333,3239,3335,3242,3290,3362,3237),
+   parts.push(...headBones(top,top,'s3'),bone('胸椎','base',...chest),
+    spinalDiscs([...chest,...neck],[...chest.map(()=>'base'),...tags]),...thorax,...fixedArms,
    ...bilateral('胸锁乳突肌','spine',1595,1573),...bilateral('头长肌','spine',1582,1561),
    ...bilateral('头夹肌','spine',1545),...bilateral('头半棘肌','spine',1538),
    ...bilateral('前斜角肌','spine',1592,1570),...bilateral('颈最长肌','spine',1534),
@@ -113,11 +98,10 @@ function spine(name:Spine,hash:string,pivot:Vector3,ranges:number[]){
  }else{
   parts.push(pelvis);
   if(name==='胸椎')parts.push(bone('腰椎','base',...lumbar));
-  if(name!=='腰椎')parts.push(bone('第6～7颈椎',top,...neck.slice(0,2)));
-  const ribs=[...rightRibs,...leftRibs];
-  const driver=(i:number)=>tags[levels.indexOf(chest[i%12])]??top;
-  parts.push({...bone('肋骨','',...ribs),drivers:ribs.map((_,i)=>driver(i))},
-   bone('胸骨',driver(8),...sternum),
+  const column=[...spineLevels.躯干,...neck];
+  parts.push(bone('颈椎',top,...neck),...headBones(top,top,top),...relaxedArms,
+   spinalDiscs(column,column.map(id=>tags[levels.indexOf(id)]??(lumbar.includes(id)?'base':top))),
+   ...movingThorax,
    muscle('右腹外斜肌','spine',1452),muscle('左腹外斜肌','spine','1452M'),
    muscle('右胸最长肌','spine',1535),muscle('左胸最长肌','spine','1535M'),
    ...bilateral('腰髂肋肌','spine',1527));
@@ -151,7 +135,8 @@ function spine(name:Spine,hash:string,pivot:Vector3,ranges:number[]){
 }
 export const library:Record<Exclude<Joint,'肘关节'|'膝关节'>,Region>={
  肩胛带:region('scapula',point(-110,1360,-70),[
-  thorax,bone('颈胸椎','vertebrae',...neck,...chest),bone('枕骨','vertebrae',3309),bone('肩胛骨','blade',3384),bone('锁骨','clavicle',3362),
+  ...shoulderFrame,reference('右肱骨','arm',3368),reference('右桡骨','arm',3349),
+  reference('右尺骨','arm',3391),reference('右手骨','arm',...rightHand),
   muscle('斜方肌上部','vertebrae clavicle',1521),muscle('斜方肌中部','vertebrae blade',1554),
   muscle('斜方肌下部','vertebrae blade',1520),muscle('肩胛提肌','vertebrae blade',1532),
   muscle('大菱形肌','vertebrae blade',1536),muscle('小菱形肌','vertebrae blade',1537),
@@ -169,10 +154,9 @@ export const library:Record<Exclude<Joint,'肘关节'|'膝关节'>,Region>={
   action('外旋',12,'关节盂更朝外，内侧缘贴近胸廓。','斜方肌中部',rhomboids,'胸小肌'),
  ]),
  肩关节:region('shoulder',shoulder,[
-  thorax,bone('肩胛骨','blade',3384),bone('锁骨','clavicle',3362),bone('肱骨','arm',3368),
-  bone('颈胸椎','vertebrae',...neck,...chest),bone('枕骨','vertebrae',3309),
+  ...shoulderFrame,bone('右肱骨','arm',3368),
   muscle('斜方肌上部','vertebrae clavicle',1521),muscle('斜方肌下部','vertebrae blade',1520),
-  bone('桡骨','fore',3349),bone('尺骨','fore',3391),
+  bone('右桡骨','fore',3349),bone('右尺骨','fore',3391),reference('右手骨','fore',...rightHand),
   muscle('肱二头肌长头','blade fore',1478),muscle('肱二头肌短头','blade fore',1512),
   muscle('肱三头肌长头','blade arm fore',1479),muscle('肱三头肌外侧头','blade arm fore',1477),muscle('肱三头肌内侧头','blade arm fore',1480),
   muscle('前锯肌','base blade',1459),
@@ -196,7 +180,7 @@ export const library:Record<Exclude<Joint,'肘关节'|'膝关节'>,Region>={
   action('环转',360,'上臂远端描绘闭合曲线。屈伸与收展连续组合，肌肉分阶段参与，不等于肱骨转一整圈。','','','',false,'冈上肌 冈下肌 小圆肌 肩胛下肌'),
  ]),
  前臂:region('forearm',point(-232,1000,-10),[
-  bone('肩胛骨','base',3384),bone('肱骨','base',3368),bone('尺骨','base',3391),bone('桡骨','radius',3349),hand,
+  ...fixedGirdle,bone('肱骨','base',3368),bone('尺骨','base',3391),bone('桡骨','radius',3349),hand,
   muscle('旋前圆肌肱骨头','base radius',1474),muscle('旋前圆肌尺骨头','base radius',1516),muscle('旋前方肌','base radius',1503),
   muscle('旋后肌','base radius',1505),muscle('肱二头肌长头','base radius',1478),muscle('肱二头肌短头','base radius',1512),
  ],[
@@ -204,7 +188,7 @@ export const library:Record<Exclude<Joint,'肘关节'|'膝关节'>,Region>={
   action('旋后',155,'前臂转向旋后位。肱二头肌牵拉桡骨，使两骨趋于平行。',`旋后肌 ${biceps}`,'',pronators,true),
  ]),
  腕关节:region('wrist',point(-253,884,19),[
-  retinaculum('hand'),
+  retinaculum('hand'),...fixedGirdle,
   bone('肱骨','base',3368),
   ...forearm,hand,muscle('桡侧腕屈肌','base hand',1496),muscle('尺侧腕屈肌肱骨头','base hand',1473),
   muscle('尺侧腕屈肌尺骨头','base hand',1518),muscle('掌长肌','base hand',1502),
@@ -219,7 +203,7 @@ export const library:Record<Exclude<Joint,'肘关节'|'膝关节'>,Region>={
   action('环转',360,'掌屈、桡偏、背伸和尺偏连续衔接。各肌分阶段参与，前臂不旋前、旋后。'),
  ]),
  手指:region('fingers',point(-262,805,40),[
-  retinaculum('base'),
+  retinaculum('base'),...fixedGirdle,
   bone('肱骨','base',3368),
   bone('腕骨','base',...wrist),bone('第2～4掌骨','base',...palm.slice(0,3)),bone('第五掌骨','pinky',3358),
   bone('第一掌骨与拇指骨','base',...thumb),...digitBones(fingers,['示指','中指','环指','小指']),
@@ -244,7 +228,7 @@ export const library:Record<Exclude<Joint,'肘关节'|'膝关节'>,Region>={
   action('小指对掌',18,'第五掌骨向掌侧移动、旋转，使掌心凹陷。只示范小指侧的动作，拇指保持不动。','小指对掌肌','小指短屈肌'),
  ]),
  拇指:region('thumb',point(-278,871,25),[
-  retinaculum('base'),
+  retinaculum('base'),...fixedGirdle,reference('肱骨','base',3368),
   bone('腕骨','base',...wrist),bone('第2～5掌骨与指骨','base',...palm,...fingers.flat()),bone('第一掌骨','mc',3350),
   bone('近节指骨','prox',3327),bone('远节指骨','tip',3198),
   muscle('拇对掌肌','base mc',1501),muscle('拇短展肌','base mc prox',1483),
@@ -265,12 +249,13 @@ export const library:Record<Exclude<Joint,'肘关节'|'膝关节'>,Region>={
   action('指间伸展',55,'拇长伸肌牵拉远节指骨，使末节从屈曲位伸直。','拇长伸肌','','拇长屈肌',true),
  ]),
  髋关节:region('hip',hip,[
-  pelvis,bone('第12胸椎与腰椎','base',3156,...lumbar),bone('股骨','thigh',3365),
+  pelvis,bone('第12胸椎与腰椎','base',3156,...lumbar),spinalDiscs([...lumbar,3156],'base'),
+  bone('右股骨','thigh',3365),...leftLeg,hipFoot,
   muscle('臀大肌','base thigh',1418),muscle('臀中肌','base thigh',1419),muscle('臀小肌','base thigh',1420),
   muscle('髂肌','base thigh',1422),muscle('腰大肌','base thigh',1431),muscle('梨状肌','base thigh',1428),
   muscle('股方肌','base thigh',1432),muscle('长收肌','base thigh',1402),muscle('大收肌','base thigh',1403),
   muscle('短收肌','base thigh',1401),muscle('耻骨肌','base thigh',1427),
-  bone('髌骨','patella',3381),bone('胫骨','shin',3387),bone('腓骨','shin',3366),
+  bone('右髌骨','patella',3381),bone('右胫骨','shin',3387),bone('右腓骨','shin',3366),
   muscle('股直肌','base thigh',1433),muscle('股二头肌长头','base thigh',1395),muscle('股二头肌短头','base thigh',1444),
   muscle('上孖肌','base thigh',1417),muscle('下孖肌','base thigh',1416),
   muscle('闭孔内肌','base thigh',1426),muscle('闭孔外肌','base thigh',1425),
@@ -306,7 +291,8 @@ export const library:Record<Exclude<Joint,'肘关节'|'膝关节'>,Region>={
   muscle('小趾展肌','base d4_0',1390),muscle('小趾短屈肌','base d4_0',1391),muscle('足底方肌','base d1_0',1412),
   ...words(plantarInterossei).map((n,i)=>muscle(n,`base d${i+2}_0`,1384+i*2)),
   ...words(toeLumbricals).map((n,i)=>muscle(n,`base d${i+1}_0`,1383+i*2)),
-  ...leg,muscle('趾长伸肌',toeDrivers,1406),muscle('趾长屈肌',toeDrivers,1414),
+  ...leg,reference('髌骨','base',3381),reference('股骨','base',3365),
+  muscle('趾长伸肌',toeDrivers,1406),muscle('趾长屈肌',toeDrivers,1414),
   muscle('足拇长伸肌','base d0_0 d0_1',1408),muscle('足拇长屈肌','base d0_0 d0_1',1415),
  ],[
   action('屈曲',28,'足趾向足底弯曲，角度以跖趾关节为准。',`趾短屈肌 ${halluxFlexors} 趾长屈肌 足拇长屈肌`,'小趾短屈肌 足底方肌 拇展肌 小趾展肌','足拇短伸肌 趾长伸肌 足拇长伸肌'),
@@ -329,6 +315,7 @@ export const library:Record<Exclude<Joint,'肘关节'|'膝关节'>,Region>={
  骨盆:region('pelvis',point(0,888,-14),[
   bone('右髋骨','pelvis',3152),bone('左髋骨','pelvis',3288),bone('骶骨','pelvis',3393),
   bone('胸腰交界与腰椎','pelvis',3156,...lumbar),bone('右股骨','right',3365),bone('左股骨','left',3259),
+  spinalDiscs([...lumbar,3156],'pelvis'),...lowerLeg('右','right'),...lowerLeg('左','left'),
   ...bilateral('髂肌','right left pelvis',1422),...bilateral('腰大肌','right left pelvis',1431),
   ...bilateral('臀大肌','right left pelvis',1418),...bilateral('臀中肌','right left pelvis',1419),
   ...bilateral('臀小肌','right left pelvis',1420),
@@ -341,8 +328,8 @@ export const library:Record<Exclude<Joint,'肘关节'|'膝关节'>,Region>={
   action('左旋转',20,'以左髋为支点，右侧骨盆向前移动。左侧臀中肌前部可参与控制。','','左臀中肌'),
  ]),
  上颈椎:region('upper-neck',point(0,1556,-34),[
-  bone('颅骨','head',...skull),bone('下颌骨','head',3289),bone('寰椎','atlas',3176),bone('枢椎','base',3177),
-  bone('第3～7颈椎','base',...neck.slice(0,5)),
+  ...headBones('head'),bone('寰椎','atlas',3176),bone('枢椎','base',3177),
+  bone('第3～7颈椎','base',...neck.slice(0,5)),spinalDiscs(neck,'base'),
   ...bilateral('头前直肌','base atlas head',1588,1566),...bilateral('头后大直肌','base head',1589,1567),
   ...bilateral('头后小直肌','atlas head',1590,1568),...bilateral('头下斜肌','base atlas',1584,1563),
   ...bilateral('头上斜肌','atlas head',1585,1564),
@@ -353,7 +340,7 @@ export const library:Record<Exclude<Joint,'肘关节'|'膝关节'>,Region>={
   action('寰枢左旋转',35,'寰椎与颅骨作为整体绕枢椎齿突向左旋转。','左头下斜肌','左头后大直肌','右头下斜肌'),
  ]),
  颞下颌关节:region('jaw',point(0,1579,-4),[
-  bone('颅骨','base',...skull),bone('下颌骨','jaw',3289),bone('舌骨','base',3201),
+  ...headBones('base','jaw'),reference('颈椎','base',...neck),spinalDiscs(neck,'base'),
   ...bilateral('二腹肌前腹','base jaw',1556,1555),...bilateral('下颌舌骨肌','base jaw',1583,1562),
   ...bilateral('颏舌骨肌','base jaw',1580,1559),
  ],[
@@ -365,10 +352,11 @@ export const library:Record<Exclude<Joint,'肘关节'|'膝关节'>,Region>={
  ]),
  胸廓:region('breathing',point(0,1250,-30),[
   bone('胸椎','base',...chest),bone('腰椎','base',...lumbar),
-  bone('右肋骨','ribR',...rightRibs),bone('左肋骨','ribL',...leftRibs),
-  bone('胸骨','breast',...sternum),bone('肋软骨','breast',3333,3335,3337,3339,3341,3343,3345,3239,3242,3245,3248,3251,3254,3255),
-  muscle('膈肌','base breast',3131),...bilateral('肋间外肌','ribR ribL',1451),
-  ...bilateral('肋间内肌','ribR ribL',1455),...bilateral('肋间最内肌','ribR ribL',1454),
+  ...movingThorax,
+  ...headBones('base'),reference('颈椎','base',...neck),spinalDiscs([...spineLevels.躯干,...neck],'base'),
+  ...relaxedArms,reference('骨盆','base',3152,3288,3393),
+  muscle('膈肌','ribs',3131),...bilateral('肋间外肌','ribs',1451),
+  ...bilateral('肋间内肌','ribs',1455),...bilateral('肋间最内肌','ribs',1454),
  ],[
   action('吸气',100,'膈肌收缩、膈顶下降，肋骨上提，胸腔容积增大。','膈肌',both('肋间外肌')),
   action('呼气',100,'安静呼气主要依靠弹性回缩，膈肌放松上移。没有把吸气肌标为呼气的主动肌。','','','',true),

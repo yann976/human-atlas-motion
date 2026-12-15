@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {auditAttachments} from './attachment-audit.mjs';
+import {checkPose,thoraxChecks} from './skeleton-audit.mjs';
 import {modelExtent} from '../app/model-extent.ts';
 import {readFile} from 'node:fs/promises';
 import * as T from 'three';
@@ -32,46 +33,68 @@ for(const [chunk,c] of atlas.chunks.entries()){
  }
 }
 assert.equal(models.size,required.size);
+const checkThorax=thoraxChecks(models);
+// Index each source surface once. Linked rigs reuse these vertices at
+// different poses, including the two copies of a mirrored limb.
+const boneIds=new Set(Object.values(joints).flatMap(r=>r.parts.filter(p=>p.roles[0]==='骨骼').flatMap(p=>p.ids)));
+const boneAt=new Map();
+for(const id of boneIds){
+ const v=models.get(id).attributes.position;
+ for(let i=0;i<v.count;i++){
+  const key=`${v.getX(i)},${v.getY(i)},${v.getZ(i)}`;
+  const ids=boneAt.get(key);
+  if(!ids)boneAt.set(key,[id]);
+  else if(!ids.includes(id))ids.push(id);
+ }
+}
 const tested=new Set();
+const samples=new Set(['深蹲','行走周期','负重弯举 · 等长','伸手推门','肩关节 · 后伸＋内旋','伸腕握拳',
+ '肩肘联动 · 后拉','系鞋带','指尖捏取','转身回望','低处取物','胸腹联合吸气','呼气伴躯干屈曲']);
 for(const course of courses.filter(c=>c.frames.length)){
  const plan=coursePlan(course);
  const muscles=plan.parts.filter(p=>!['骨骼','肌腱','筋膜'].includes(p.roles[0]));
  assert(muscles.length,`${course.name} 只有骨骼`);
  assert.equal(new Set(plan.parts.map(p=>p.name)).size,plan.parts.length,course.name);
  const regions=plan.local?[plan.local]:[...plan.groups.keys()];
- if(regions.every(j=>tested.has(j))&&!['深蹲','行走周期','负重弯举 · 等长','伸手推门','肩关节 · 后伸＋内旋','伸腕握拳','肩肘联动 · 后拉','系鞋带','指尖捏取','转身回望','低处取物'].includes(course.name)&&!process.env.ALL_COURSES)continue;
+ if(regions.every(j=>tested.has(j))&&!samples.has(course.name)&&!process.env.ALL_COURSES)continue;
  const rig=courseRig(models,plan,createRig);
- const anchors=[];
+ const verifyThorax=checkThorax(rig.parts,course.name);
+ const displayed=rig.parts.filter(p=>p.part.roles[0]==='骨骼').map(({id,mesh},i)=>{
+  if(!plan.local)assert.equal(plan.boneRows[i].id,id,course.name);
+  return {id,left:plan.boneRows[i]?.left,matrix:mesh.matrixWorld};
+ });
+ const anchors=[],mirrors=new Set(plan.mirrors.values());
+ const mirroredBones=new Set(displayed.filter(b=>b.left).map(b=>b.id));
  for(const {part,mesh} of rig.parts){
   if(modelExtent(part.name,true)?.label!=='局部教学重建'||part.name.includes('肋间'))continue;
   const pos=mesh.geometry.attributes.position;
-  const points=new Map();
-  for(let i=models.get(part.ids[0]).attributes.position.count;i<pos.count;i++)
-   points.set(new T.Vector3().fromBufferAttribute(pos,i).toArray().join(),i);
-  for(const b of rig.parts){
-   if(b.part.roles[0]!=='骨骼')continue;
-   // Mirrored limbs reuse right-side rest coordinates; match the actual side.
-   if([...plan.mirrors.values()].includes(part)?!b.part.name.startsWith('左'):
-    b.part.name.startsWith('左')&&!part.name.startsWith('左'))continue;
-   const v=b.mesh.geometry.attributes.position;
-   for(let i=0;i<v.count;i++){
-    const pt=new T.Vector3().fromBufferAttribute(v,i);
-    const k=points.get(pt.toArray().join());
-    if(k!==undefined)anchors.push(()=>assert(pt.clone().applyMatrix4(b.mesh.matrixWorld).distanceTo(
-     new T.Vector3().fromBufferAttribute(pos,k).applyMatrix4(mesh.matrixWorld))<.0001,`${course.name} ${part.name} 与 ${b.part.name} 分离`));
+  const before=anchors.length;
+  for(let i=models.get(part.ids[0]).attributes.position.count;i<pos.count;i++){
+   const ids=boneAt.get(`${pos.getX(i)},${pos.getY(i)},${pos.getZ(i)}`);
+   if(!ids)continue;
+   for(const b of displayed){
+    if(!ids.includes(b.id)||!!b.left!==(mirrors.has(part)&&mirroredBones.has(b.id)))continue;
+    const pt=new T.Vector3().fromBufferAttribute(pos,i);
+    // The opposite rhomboid attaches to the other side of the same
+    // vertebra. Only limb matrices already include the reflection.
+    if(mirrors.has(part)&&!b.left)pt.x*=-1;
+    anchors.push(()=>assert(pt.clone().applyMatrix4(b.matrix).distanceTo(
+     new T.Vector3().fromBufferAttribute(pos,i).applyMatrix4(mesh.matrixWorld))<.0001,`${course.name} ${part.name} 与 ${b.id} 分离`));
    }
   }
+  assert(anchors.length>before,`${course.name} ${part.name} 未匹配到实际显示的附着骨面`);
  }
  for(const value of [0,25,50,75,100]){
- rig.apply(0,value);
- rig.parts.forEach(r=>r.mesh.updateMatrixWorld(true));
- anchors.forEach(check=>check());
- for(const p of muscles){
-  const row=rig.parts.find(s=>s.part===p);
-  assert(row,`${course.name} ${p.name} 未显示`);
-  row.mesh.updateMatrixWorld(true);
-  assert(new T.Box3().setFromObject(row.mesh).getSize(new T.Vector3()).length()>.005,`${course.name} ${p.name} 形变异常`);
- }
+  rig.apply(0,value);
+  rig.parts.forEach(r=>r.mesh.updateMatrixWorld(true));
+  checkPose(course.name,displayed,plan.local);
+  verifyThorax?.();
+  anchors.forEach(check=>check());
+  for(const p of muscles){
+   const row=rig.parts.find(s=>s.part===p);
+   assert(row,`${course.name} ${p.name} 未显示`);
+   assert(new T.Box3().setFromObject(row.mesh).getSize(new T.Vector3()).length()>.005,`${course.name} ${p.name} 形变异常`);
+  }
  }
  regions.forEach(j=>tested.add(j));
 }
@@ -219,9 +242,16 @@ function attachmentChecks(rig,models){
    }
   }
   if(ribs){
-   const rib=rig.parts.find(r=>r.part.roles[0]==='骨骼'&&r.part.ids.includes(part.name.startsWith('左')?'FJ3228':'FJ3334')).mesh;
+   const side=part.name[0];
+   const bones=rig.parts.filter(r=>r.part.name===side+'肋骨').map(r=>r.mesh);
    for(let j=start;j<v.count;j++){
     const rest=new T.Vector3().fromBufferAttribute(v,j);
+    // Layer depth (up to 1.6 mm) plus the band's 0.55 mm half-thickness.
+    const rib=bones.find(mesh=>{
+     const vertices=mesh.geometry.attributes.position;
+     for(let k=0;k<vertices.count;k++)if(p.fromBufferAttribute(vertices,k).distanceTo(rest)<.0022)return true;
+    });
+    assert(rib,`${part.name} 补片端点不在肋骨上`);
     checks.push(()=>assert(p.fromBufferAttribute(v,j).distanceTo(q.copy(rest).applyMatrix4(rib.matrixWorld))<.0005,`${part.name} 肋间补片移位`));
    }
   }
@@ -231,6 +261,7 @@ function attachmentChecks(rig,models){
 }
 for(const {name,actions} of catalogue){
  const r=joints[name],rig=createRig(models,name);
+ const verifyThorax=checkThorax(rig.parts,name);
  const verifyAttachments=attachmentChecks(rig,models);
  const verifyNeck=name==='颈部'?neckContacts(rig,models):undefined;
  assert.deepEqual(r.actions.map(a=>a.name).sort(),actions.toSorted());
@@ -307,12 +338,15 @@ for(const {name,actions} of catalogue){
    rig.apply(i,act.max*t);
    verifyNeck?.();
    verifyAttachments();
-   for(const [k,{mesh,part}] of rig.parts.entries()){
+   verifyThorax?.();
+   const boneRows=[];
+   for(const [k,{id,mesh,part}] of rig.parts.entries()){
     mesh.updateMatrixWorld(true);
     const v=mesh.geometry.attributes.position;
     const original=models.get(ids[k]).attributes.position;
     if(!t)start.push(mesh.matrixWorld.clone());
-    assert(Math.abs(mesh.matrixWorld.determinant()-1)<1e-6,`${tag}: invalid transformation`);
+    if(part.roles[0]==='骨骼')boneRows.push({id,matrix:mesh.matrixWorld});
+    else assert(Math.abs(mesh.matrixWorld.determinant()-1)<1e-6,`${tag}: invalid transformation`);
     for(let j=0;j<v.count;j++){
      point.fromBufferAttribute(v,j).applyMatrix4(mesh.matrixWorld);
      assert(Number.isFinite(point.lengthSq())&&point.lengthSq()<5,`${tag}: invalid vertex ${ids[k]}:${j}`);
@@ -325,6 +359,7 @@ for(const {name,actions} of catalogue){
      }
     }
    }
+   checkPose(tag,boneRows,name);
   }
   assert(displacement>.001,`${tag}: no visible movement`);
   assert(projected>displacement*.7,`${tag}: movement hidden along viewing axis`);
@@ -386,7 +421,10 @@ assert(related('臀中肌').some(l=>l.joint==='骨盆'&&l.muscle==='右臀中肌
 assert(moved('颞下颌关节','张口','jaw',[0,1500,65]).y< -15);
 assert(moved('上颈椎','寰枢右旋转','head',[0,1590,70]).x< -30);
 assert(moved('胸廓','吸气','dome',[0,1270,0]).y< -15);
-assert(moved('胸廓','吸气','breast',[0,1270,110]).y>10);
+for(const p of [[0,1395,37],[0,1270,110]]){
+ const d=moved('胸廓','吸气','breast',p);
+ assert(d.y>5&&d.z>2,'吸气时胸骨柄和胸骨体应共同向前上方移动');
+}
 for(const [joint,name] of [['肩关节','前屈'],['前臂','旋后'],['肘关节','屈肘']]){
  const r=joints[joint];
   for(const head of ['长头','短头'])assert(['主动肌','协同肌'].includes(roleFor(r.parts.find(p=>p.name==='肱二头肌'+head),r.actions.find(a=>a.name===name))));

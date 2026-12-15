@@ -1,5 +1,5 @@
 import * as T from 'three';
-import type {PartSpec} from './motion-data.ts';
+import type {SourceSurface} from './motion-view.ts';
 
 // Millimetres in atlas space. Coordinates are search seeds, not measured
 // attachment centres. Snap each end to the corresponding side's own mesh.
@@ -37,9 +37,8 @@ const paths:Record<string,Path[]>={
  足拇收肌横头:[[3310,[-105,15,87],[-101,14,78],1.3,.8,[-104,14,81]]],
 };
 const opposite:Record<number,number>={3152:3288,3332:3227,3331:3226,3334:3228,3336:3229,3338:3230};
-type Surface={part:PartSpec;mesh:T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>};
-type Link={mesh:Surface['mesh'];index:number;rest:T.Vector3};
-function snap(mesh:Surface['mesh'],seed:Point,left:boolean):Link{
+type Link={mesh:SourceSurface['mesh'];index:number;rest:T.Vector3};
+function snap(mesh:SourceSurface['mesh'],seed:Point,left:boolean):Link{
  const v=mesh.geometry.getAttribute('position'),p=new T.Vector3();
  const target=new T.Vector3(...seed).multiplyScalar(.001);
  if(left)target.x*=-1;
@@ -86,14 +85,8 @@ const tendons:Record<string,[string,number]>={
  肱二头肌短头:['肱二头肌长头',1.145],
  尺侧腕屈肌尺骨头:['尺侧腕屈肌肱骨头',.913],
 };
-export function completeAttachments(parts:Surface[]){
- const bones=new Map<string,Surface['mesh']>();
- const offsets=new Map<PartSpec,number>();
- for(const {mesh,part} of parts){
-  if(part.roles[0]!=='骨骼')continue;
-  const i=offsets.get(part)??0;
-  bones.set(part.ids[i],mesh);offsets.set(part,i+1);
- }
+export function completeAttachments(parts:SourceSurface[]){
+ const bones=new Map(parts.filter(p=>p.part.roles[0]==='骨骼').map(({id,mesh})=>[id,mesh]));
  const updates:(()=>void)[]=[];
  for(const {mesh,part} of parts){
   const name=part.name.replace(/^[左右]/,''),left=part.name.startsWith('左');
