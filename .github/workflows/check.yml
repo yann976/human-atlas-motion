@@ -1,5 +1,9 @@
 name: 验证全身图谱、运动解剖与运动康复
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: ['**']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 permissions:
   contents: read
 jobs:
@@ -12,6 +16,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: 使用正式标签作为网页版本号
+        if: github.ref_type == 'tag'
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version --ignore-scripts
       - run: npm run check
       - run: node scripts/validate-atlas.mjs
       - run: node scripts/validate-downloads.mjs
@@ -26,3 +33,37 @@ jobs:
       - run: node scripts/validate-delivery.mjs
       - run: cmp LICENSE dist/LICENSE
       - run: cmp public/ATTRIBUTION.md dist/ATTRIBUTION.md
+      - name: 打包已验证的网页版
+        if: github.ref_type == 'tag'
+        run: |
+          mkdir release
+          node scripts/release-notes.mjs "$GITHUB_REF_NAME" > release/notes.md
+          archive="human-atlas-motion-${GITHUB_REF_NAME}-web.zip"
+          (cd dist && zip -qr "../release/$archive" .)
+          unzip -tq "release/$archive"
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag'
+        with:
+          name: web-release
+          path: release/
+          compression-level: 0
+          retention-days: 3
+  publish:
+    if: github.ref_type == 'tag'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-release
+      - name: 发布 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          archive="human-atlas-motion-${GITHUB_REF_NAME}-web.zip"
+          tail -n +2 notes.md > body.md
+          gh release create "$GITHUB_REF_NAME" "$archive" --verify-tag \
+            --title "$(head -n 1 notes.md)" --notes-file body.md --latest

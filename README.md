@@ -6,7 +6,7 @@
 2. **[运动解剖](运动解剖.md)**：按关节、肌肉或动作学习运动原理。
 3. **[运动康复](运动康复.md)**：按体表位置和日常动作查阅相关肌肉与教学演示。
 
-[下载网页版](https://github.com/yann976/human-atlas-motion/releases/latest) · [运动解剖](运动解剖.md) · [运动康复](运动康复.md) · [完整动作索引](docs/动作索引.md) · [更新日志](CHANGELOG.md)
+[下载最新版网页版](https://github.com/yann976/human-atlas-motion/releases/latest) · [运动解剖](运动解剖.md) · [运动康复](运动康复.md) · [完整动作索引](docs/动作索引.md) · [更新日志](CHANGELOG.md)
 
 ## 全身图谱 · 原位观察
 
@@ -80,6 +80,17 @@ npm run dev
 ```
 
 打开 [全身图谱](http://localhost:3016/)、[运动解剖](http://localhost:3016/#elbow) 或 [运动康复](http://localhost:3016/#rehab)。运行 `npm run build` 生成 `dist/`，部署时将其作为静态站点根目录。也可用仓库中的 `vercel.json` 部署到 Vercel。
+
+## 发布正式版本
+
+普通提交只运行检查。推送 `v主版本.次版本.修订号` 格式的正式标签后，GitHub Actions 会将标签版本写入本次构建，完成验证、打包并发布 GitHub Release，附件为 `human-atlas-motion-v版本号-web.zip`。失败的检查会阻止发布。
+
+建议先用 `npm version 版本号 --no-git-tag-version` 同步源码版本，在 [CHANGELOG.md](CHANGELOG.md) 增加对应版本条目。首个三级标题和正文用作发布标题及摘要。将这些修改提交并推送到 `main` 后，在要发布的提交上执行（以 `v0.6.0` 为例）：
+
+```sh
+git tag v0.6.0
+git push origin v0.6.0
+```
 
 ## 独立重建模型
 
