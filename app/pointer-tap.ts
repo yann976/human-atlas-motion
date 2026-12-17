@@ -1,21 +1,23 @@
-/** Distinguish a tap from an orbit, pinch, pan, or canceled touch sequence. */
+// A tap must begin and end with one pointer. Once a gesture is disqualified,
+// it cannot become a tap again until every finger has left the canvas.
 export class PointerTap {
- private active=new Map<number,{x:number;y:number;threshold:number}>();
- private blocked=false;
- down(id:number,x:number,y:number,threshold:number){
-  if(this.active.size===0)this.blocked=false;
-  this.active.set(id,{x,y,threshold});
-  if(this.active.size>1)this.blocked=true;
+ private pointers=new Set<number>();
+ private start?:{x:number;y:number;radius:number};
+ down(id:number,x:number,y:number,radius:number){
+  this.pointers.add(id);
+  this.start=this.pointers.size===1?{x,y,radius}:undefined;
  }
  move(id:number,x:number,y:number){
-  const start=this.active.get(id);
-  if(start&&Math.hypot(x-start.x,y-start.y)>start.threshold)this.blocked=true;
+  const origin=this.start;
+  if(!origin||!this.pointers.has(id))return;
+  if((x-origin.x)**2+(y-origin.y)**2>origin.radius**2)this.start=undefined;
  }
  up(id:number,x:number,y:number){
   this.move(id,x,y);
-  const tap=this.active.has(id)&&this.active.size===1&&!this.blocked;
-  this.active.delete(id);
-  return tap;
+  if(!this.pointers.delete(id))return false;
+  const tapped=!!this.start;
+  this.start=undefined;
+  return tapped;
  }
- cancel(id:number){this.active.delete(id);this.blocked=true}
+ cancel(id:number){if(this.pointers.delete(id))this.start=undefined}
 }

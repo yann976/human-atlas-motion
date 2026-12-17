@@ -147,7 +147,6 @@ export function coursePlan(c:Course){
   if(moves.some(v=>v.opposed.length))return descending?
    '部分方向上的拮抗肌正离心控制下降。展开下方分量说明可查看各方向的拮抗肌。':
    '同一块肌肉可能在一个方向上拮抗、在另一个方向上发力或稳定关节。各方向的拮抗肌见下方分量说明。';
-  if(moves.some(v=>v.joint==='颞下颌关节'))return '张口的拮抗肌包括咬肌、颞肌和翼内肌，图谱中没有独立模型。';
   if(moves.some(v=>v.joint==='骨盆'))return '骨盆侧倾与旋转的肌肉作用取决于支撑侧。这里标出支撑和控制肌，不指定整段动作的拮抗肌。';
   return '';
  });

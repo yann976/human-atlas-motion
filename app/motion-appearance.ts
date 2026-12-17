@@ -67,7 +67,21 @@ export function muscleBorders(parts:Surface[],renderer:T.WebGLRenderer){
   const copy=new T.Mesh(mesh.geometry,material);
   copy.matrixAutoUpdate=false;mask.add(copy);
   const emphasis={value:0};
+  // Optional shoulder cutaway: keep self-occlusion, but place the selected
+  // muscle ahead of the context in both the ID pass and the colour pass.
+  const foreground={value:false};
+  function project(source:string){
+   return 'uniform bool foreground;\n'+source.replace('#include <project_vertex>',`
+    #include <project_vertex>
+    if(foreground)gl_Position.z=mix(-gl_Position.w,gl_Position.z,0.01);`);
+  }
+  if(muscle)material.onBeforeCompile=shader=>{
+   shader.uniforms.foreground=foreground;
+   shader.vertexShader=project(shader.vertexShader);
+  };
   if(muscle)mesh.material.onBeforeCompile=shader=>{
+   shader.uniforms.foreground=foreground;
+   shader.vertexShader=project(shader.vertexShader);
    shader.uniforms.structureMap={value:ids.texture};
    shader.uniforms.structureId={value:id};
    shader.uniforms.edgeStep={value:texel};
@@ -90,17 +104,18 @@ export function muscleBorders(parts:Surface[],renderer:T.WebGLRenderer){
     outgoingLight=mix(outgoingLight,stroke,edge);
     #include <opaque_fragment>`);
   };
-  return {mesh,copy,emphasis};
+  return {mesh,copy,emphasis,foreground};
  });
  return {
-  emphasize(i:number,selected:boolean,hovered:boolean){
+  emphasize(i:number,selected:boolean,hovered:boolean,cutaway=false){
    layers[i].emphasis.value=hovered?2:selected?1:0;
+   layers[i].foreground.value=cutaway&&selected;
   },
-  render(camera:T.Camera){
+  render(camera:T.Camera,solidOnly=false){
    const {width,height}=renderer.domElement;
    ids.setSize(width,height);texel.set(1/width,1/height);
    for(const {mesh,copy} of layers){
-    copy.visible=mesh.visible;
+    copy.visible=mesh.visible&&(!solidOnly||!mesh.material.transparent);
     if(!copy.visible)continue;
     if(mesh.matrixAutoUpdate)mesh.updateMatrix();
     copy.matrix.copy(mesh.matrix);copy.matrixWorldNeedsUpdate=true;

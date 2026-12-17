@@ -5,7 +5,7 @@ import {modelExtent} from '../app/model-extent.ts';
 import {readFile} from 'node:fs/promises';
 import * as T from 'three';
 import {catalogue,joints,related,roleFor,shownRole} from '../app/motion-data.ts';
-import {reading,measure,mechanics,angleText,partName} from '../app/motion-study.ts';
+import {measure,mechanics,angleText,partName} from '../app/motion-study.ts';
 import {transforms,viewingDirection} from '../app/motion-rig.ts';
 import {createRig} from '../app/motion-view.ts';
 import {coursePlan,courseRig} from '../app/course-view.ts';
@@ -214,6 +214,25 @@ for(const [joint,side] of [['颈部','s6'],['胸椎','s11'],['腰椎','s4'],['�
 // world coordinates during motion, independently of the skinning weights.
 function attachmentChecks(rig,models){
  const checks=[],p=new T.Vector3(),q=new T.Vector3();
+ const tract=rig.parts.find(r=>r.part.name==='髂胫束');
+ if(tract){
+  // Track the same close pairs through the motion, not a new nearest
+  // neighbour each frame: sliding along the fascia can hide detachment.
+  const band=tract.mesh.geometry.attributes.position;
+  for(const name of ['臀大肌','阔筋膜张肌']){
+   const muscle=rig.parts.find(r=>r.part.name===name).mesh.geometry.attributes.position;
+   const start=checks.length;
+   for(let i=0;i<muscle.count;i++){
+    p.fromBufferAttribute(muscle,i);
+    for(let j=0;j<band.count;j++){
+     if(p.distanceToSquared(q.fromBufferAttribute(band,j))>.0015**2)continue;
+     checks.push(()=>assert(p.fromBufferAttribute(muscle,i).distanceTo(q.fromBufferAttribute(band,j))<.003,
+      `${name} 与髂胫束分离：${i}/${j}`));
+    }
+   }
+   assert(checks.length>start,`${name} 缺少髂胫束接触点`);
+  }
+ }
  for(const {mesh,part} of rig.parts){
   const label=modelExtent(part.name,true)?.label;
   if(label!=='局部教学重建'&&label!=='共用远端肌腱')continue;
@@ -429,7 +448,6 @@ for(const [joint,name] of [['肩关节','前屈'],['前臂','旋后'],['肘关�
  const r=joints[joint];
   for(const head of ['长头','短头'])assert(['主动肌','协同肌'].includes(roleFor(r.parts.find(p=>p.name==='肱二头肌'+head),r.actions.find(a=>a.name===name))));
 }
-for(const {joint,moves} of reading)for(const name of moves)assert(joints[joint].actions.some(a=>a.name===name));
 for(const [joint,move,muscle,expected,loaded=false] of [
  ['肩关节','后伸','肱三头肌长头','协同肌'],['肩关节','后伸','肱三头肌外侧头','相关肌'],
  ['髋关节','伸展','股二头肌短头','相关肌'],['髋关节','伸展','股二头肌长头','主动肌'],

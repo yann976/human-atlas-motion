@@ -1,12 +1,39 @@
-import fs from 'node:fs';
 import assert from 'node:assert/strict';
-const filename=process.argv[2]??'atlas.json';
-const base=new URL('../public/models/',import.meta.url),atlas=JSON.parse(fs.readFileSync(new URL(filename,base)));
-assert.equal(atlas.parts.length,2234);assert.equal(atlas.concepts.length,3432);
-const ids=new Set(atlas.parts.map(p=>p.id));assert.equal(ids.size,2234);
-const files=atlas.chunks.map(c=>{const b=fs.readFileSync(new URL(c.url.split('/').pop(),base));assert.equal(b.length,c.bytes);return b;});
-let tris=0;
-for(const p of atlas.parts){assert.ok(p.name.trim()&&p.name!=='-'&&!p.name.includes('Bounds('));assert.ok(p.conceptId!=='-');assert.ok(p.system);const b=files[p.chunk];assert.ok(p.indices+p.indexCount*4<=b.length);const pos=new Float32Array(b.buffer,b.byteOffset+p.positions,p.vertexCount*3),indices=new Uint32Array(b.buffer,b.byteOffset+p.indices,p.indexCount);assert.ok(indices.length>=3);for(const i of indices)assert.ok(i<p.vertexCount,`${p.id}: invalid vertex`);for(const value of pos)assert.ok(Number.isFinite(value));tris+=p.indexCount/3;}
-for(const c of atlas.concepts){assert.ok(c.elements.length);for(const id of c.elements)assert.ok(ids.has(id),`${c.id}: missing ${id}`);}
-assert.equal(tris,atlas.triangles);
-console.log(`Verified ${ids.size} individually indexed meshes, ${atlas.concepts.length} complete concept mappings, ${tris.toLocaleString()} triangles, and every binary buffer.`);
+import {readFileSync} from 'node:fs';
+import {gunzipSync} from 'node:zlib';
+import atlas from '../public/models/atlas.json' with {type:'json'};
+import {geometryFor} from '../app/model-store.ts';
+
+const ids=new Set();
+const read=path=>readFileSync(new URL('../public'+path,import.meta.url));
+let triangles=0;
+for(const [index,chunk] of atlas.chunks.entries()){
+ const bytes=read(chunk.url);
+ assert.equal(bytes.length,chunk.bytes);
+ if(chunk.gzip){
+  const packed=read(chunk.gzip);
+  assert.equal(packed.length,chunk.gzipBytes);
+  assert(gunzipSync(packed).equals(bytes),chunk.url);
+ }
+ const data=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
+ for(const part of atlas.parts.filter(p=>p.chunk===index)){
+  assert(part.name.trim()&&part.name!=='-'&&!part.name.includes('Bounds(')&&part.system&&part.conceptId!=='-');
+  assert(!ids.has(part.id),part.id);ids.add(part.id);
+  const mesh=geometryFor(part,data);
+  const {normal,position}=mesh.attributes;
+  assert.equal(normal.count,position.count);
+  assert(normal.normalized&&position.array.every(Number.isFinite));
+  assert(mesh.index.count>=3&&mesh.index.count%3===0);
+  assert(mesh.index.array.every(i=>i<position.count),part.id);
+  const expected=mesh.boundingBox.clone().expandByScalar(1e-5);
+  mesh.computeBoundingBox();
+  assert(expected.containsBox(mesh.boundingBox),`Invalid framing bounds: ${part.id}`);
+  triangles+=mesh.index.count/3;
+ }
+}
+assert.equal(ids.size,atlas.parts.length);
+assert.equal(ids.size,2374);
+assert.equal(triangles,atlas.triangles);
+assert.equal(atlas.concepts.length,3556);
+for(const concept of atlas.concepts)assert(concept.elements.length&&concept.elements.every(id=>ids.has(id)),concept.name);
+console.log(`${ids.size} meshes, ${triangles} triangles, raw and gzip assets verified.`);

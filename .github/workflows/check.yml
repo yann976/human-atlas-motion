@@ -1,4 +1,4 @@
-name: 验证运动解剖
+name: 验证全身图谱、运动解剖与运动康复
 on: [push, pull_request]
 permissions:
   contents: read
@@ -14,7 +14,10 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: node scripts/validate-atlas.mjs
+      - run: node scripts/validate-downloads.mjs
+      - run: node scripts/validate-layers.mjs
       - run: node scripts/validate-interactions.mjs
+      - run: node scripts/validate-rehab.mjs
       - run: node scripts/validate-courses.mjs
       - run: node scripts/document-courses.mjs --check
       - run: node scripts/audit-excursion.mjs

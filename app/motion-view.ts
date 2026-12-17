@@ -2,6 +2,7 @@ import * as T from 'three';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {colors,joints,type Joint,type PartSpec} from './motion-data.ts';
 import {muscleBorders} from './motion-appearance.ts';
+import {landmarks} from './muscle-guide.ts';
 import {localFrame,transforms,viewingDirection,patellaRatio,extensorWeight} from './motion-rig.ts';
 import {rigParts} from './motion-skin.ts';
 import {completeAttachments} from './attachment-reconstruction.ts';
@@ -14,6 +15,23 @@ export type SourceSurface={id:string;part:PartSpec;mesh:T.Mesh<T.BufferGeometry,
 export type Visibility=Record<string,number>;
 export function opacityFor(part:PartSpec,visibility:Visibility){
  return visibility[part.name]??1;
+}
+
+// Keep the anatomical connection in view even when all other tissue is hidden.
+export function focusedVisibility(parts:PartSpec[],selected:string[],ghost:boolean){
+ const next:Visibility={};
+ const keepBones=parts.some(p=>selected.includes(p.name)&&p.roles[0]!=='骨骼');
+ for(const p of parts){
+  const attached=selected.some(name=>{
+   if(p.name==='屈肌支持带')return landmarks(name)?.slice(0,2).some(text=>text.includes('屈肌支持带'));
+   if(name.startsWith('左')!==p.name.startsWith('左'))return false;
+   return (p.name.endsWith('跟腱')&&/^[左右]?(腓肠肌|比目鱼肌)/.test(name))||
+    (p.name.endsWith('髂胫束')&&/^[左右]?(阔筋膜张肌|臀大肌)$/.test(name));
+  });
+  const keep=selected.includes(p.name)||(keepBones&&p.roles[0]==='骨骼')||attached;
+  next[p.name]=keep?1:ghost?.12:0;
+ }
+ return next;
 }
 
 // Bind in the atlas's rest coordinates. Muscle deformation and patellar
@@ -109,7 +127,8 @@ export function createRig(models:Models,joint:Joint,selected?:Set<PartSpec>){
 }
 
 export interface Preview {name:string;x?:number;y?:number}
-export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:(name:string)=>void,onPreview:(preview?:Preview)=>void,plan?:CoursePlan){
+type ViewOptions={plan?:CoursePlan;mirror?:boolean;solidOutline?:boolean};
+export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:(name:string)=>void,onPreview:(preview?:Preview)=>void,{plan,mirror,solidOutline}:ViewOptions={}){
  const config=joints[joint];
  const renderer=new T.WebGLRenderer({antialias:true,alpha:true});
   renderer.setPixelRatio(Math.min(devicePixelRatio,matchMedia('(pointer: coarse)').matches?1.5:2));
@@ -127,10 +146,24 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
  scene.add(new T.HemisphereLight(0xffffff,0xd8dde3,1.6),light);
   const rig=plan?courseRig(models,plan,createRig):createRig(models,joint);
   const margins=costalMargins(rig.parts);
-  const parts=[...rig.parts,...margins];
+  const sources=[...rig.parts,...margins];
+  // Keep the rig and attachment anchors in their original frame. Reflect
+  // only the rendered surfaces, before picking, framing and tracing.
+  const reflection=new T.Matrix4().makeScale(-1,1,1);
+  const parts=mirror?sources.map(({part,mesh})=>{
+   const copy=new T.Mesh(mesh.geometry,mesh.material);
+   copy.matrixAutoUpdate=false;copy.userData=mesh.userData;
+   return {mesh:copy,part};
+  }):sources;
   function apply(index:number,angle:number,bonesOnly=false){
    rig.apply(index,angle,bonesOnly);
    for(const margin of margins)margin.update();
+   if(mirror)parts.forEach(({mesh},i)=>{
+    const src=sources[i].mesh;
+    if(src.matrixAutoUpdate)src.updateMatrix();
+    mesh.matrix.multiplyMatrices(reflection,src.matrix);
+    mesh.matrixWorldNeedsUpdate=true;
+   });
   }
   parts.forEach(({mesh})=>scene.add(mesh));
   const borders=muscleBorders(parts,renderer);
@@ -147,7 +180,7 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
     g.mesh.updateMatrixWorld(true);g.start.copy(g.mesh.matrixWorld);
    }
   }
-  const draw=()=>{borders.render(camera);renderer.render(scene,camera);};
+  const draw=()=>{borders.render(camera,solidOutline);renderer.render(scene,camera);};
  orbit.addEventListener('change',draw);
   let span=config.half,wide=config.half*.64;
   const project=()=>{
@@ -161,11 +194,13 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
   const resize=new ResizeObserver(project);
  resize.observe(host);
  const ray=new T.Raycaster(),start=new T.Vector2();
- function hitAt(x:number,y:number){
+  let foreground:string|undefined;
+  function hitAt(x:number,y:number){
   const r=canvas.getBoundingClientRect();
   ray.setFromCamera(new T.Vector2(2*(x-r.left)/r.width-1,1-2*(y-r.top)/r.height),camera);
   const hits=ray.intersectObjects(parts.filter(p=>p.mesh.visible).map(p=>p.mesh));
-  const hit=hits.find(h=>h.object instanceof T.Mesh&&!h.object.material.transparent)??hits[0];
+   const hit=(foreground&&hits.find(h=>parts.find(p=>p.mesh===h.object)?.part.name===foreground))||
+    hits.find(h=>h.object instanceof T.Mesh&&!h.object.material.transparent)||hits[0];
   const part=parts.find(p=>p.mesh===hit?.object)?.part;
   return part&&{name:part.name,x:x-r.left,y:y-r.top};
  }
@@ -224,6 +259,7 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
    const index=range.positive;
    const action=config.actions[index];
    const dir=plan?courseDirection(plan):viewingDirection(joint,action.name).normalize();
+   if(mirror)dir.x*=-1;
    const {minY,maxY}=plan??localFrame(joint,index);
    pathBounds.makeEmpty();
    const right=new T.Vector3().crossVectors(camera.up,dir).normalize(),up=new T.Vector3().crossVectors(dir,right);
@@ -299,12 +335,18 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
     span=defaultSpan;wide=defaultWide;
     orbit.reset();project();
    },
+   focus(center:T.Vector3,direction:T.Vector3,half:number){
+    orbit.target.copy(center);
+    camera.position.copy(center).addScaledVector(direction.clone().normalize(),1.5);
+    span=wide=half;
+    camera.zoom=1;orbit.update();project();
+   },
   // Fit the current pose without changing visibility or the saved joint view.
-  overview(){
+  overview(selected?:string[]){
    const box=new T.Box3(),p=new T.Vector3(),matrix=new T.Matrix4();
    camera.updateMatrixWorld();
-   for(const {mesh} of parts){
-    if(!mesh.visible)continue;
+   for(const {mesh,part} of parts){
+    if(!mesh.visible||(selected&&!selected.includes(part.name)))continue;
     matrix.multiplyMatrices(camera.matrixWorldInverse,mesh.matrixWorld);
     const v=mesh.geometry.getAttribute('position');
     for(let i=0;i<v.count;i++)box.expandByPoint(p.fromBufferAttribute(v,i).applyMatrix4(matrix));
@@ -314,7 +356,8 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
    const shift=box.getCenter(p);
    shift.z=0;shift.applyQuaternion(camera.quaternion);
    orbit.target.add(shift);camera.position.add(shift);
-   camera.zoom=T.MathUtils.clamp(.85*Math.min(2*camera.right/size.x,2*camera.top/size.y),orbit.minZoom,orbit.maxZoom);
+   const fill=selected?.58:.85;
+   camera.zoom=T.MathUtils.clamp(fill*Math.min(2*camera.right/size.x,2*camera.top/size.y),orbit.minZoom,orbit.maxZoom);
    camera.updateProjectionMatrix();orbit.update();draw();
   },
    face(direction:number){
@@ -325,10 +368,11 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
     pathBounds.getCenter(orbit.target);
     span=Math.max(.025,size.y*.56,(direction===0?size.x:size.z)*.36);
     wide=Math.max(.025,(direction===0?size.z:size.x)*.56);
-    camera.position.copy(orbit.target).add(new T.Vector3(direction===0?-1.5:0,0,direction*1.5));
+    camera.position.copy(orbit.target).add(new T.Vector3(direction===0?(mirror?1.5:-1.5):0,0,direction*1.5));
     camera.zoom=1;orbit.update();project();
   },
-    update(angle:number,selected:string[],visibility:Visibility,compare:boolean,range:MotionRange,phase:ReturnType<MotionRange['phase']>,palette:Map<string,string>,trace:boolean,hovered?:string){
+    update(angle:number,selected:string[],visibility:Visibility,compare:boolean,range:MotionRange,phase:ReturnType<MotionRange['phase']>,palette:Map<string,string>,trace:boolean,hovered?:string,cutaway=false){
+    foreground=cutaway?selected[0]:undefined;
     const changed=lastKey!==range.key;
     if(changed)frame(range);
     if(changed||phase.from!==lastStart)startPose(range,phase.from);
@@ -352,7 +396,7 @@ export function createView(host:HTMLDivElement,models:Models,joint:Joint,onPick:
     const mat=mesh.material;
     const chosen=selected.includes(part.name),highlight=hovered===part.name;
     const muscle=!['骨骼','肌腱','筋膜'].includes(part.roles[0]);
-    borders.emphasize(i,chosen,highlight);
+    borders.emphasize(i,chosen,highlight,cutaway);
     mat.color.set(chosen&&!muscle?colors.选中:palette.get(part.name)!);
     if(hovered&&muscle&&!highlight)mat.color.multiplyScalar(.64);
     mat.emissive.setHex(highlight?0x49370f:0);

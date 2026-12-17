@@ -3,7 +3,7 @@ import type {Joint,PartSpec} from './motion-data.ts';
 // Shared BodyParts3D units. A regional rig may use only a few of these
 // surfaces for muscle weights, but the displayed skeleton keeps the unit.
 export type Id=number|string;
-export const ids=(list:Id[])=>list.map(i=>`FJ${i}`);
+export const ids=(list:Id[])=>list.map(i=>String(i).startsWith('FMA')?String(i):`FJ${i}`);
 export function bone(name:string,driver:string,...list:Id[]):PartSpec{
  return {name,ids:ids(list),roles:['骨骼','骨骼'],binding:'fixed',drivers:[driver]};
 }

@@ -127,16 +127,3 @@ const contexts:Record<Joint,string>={
 export function mechanics(joint:Joint,name:string){
  return {plane:plane(joint,name),context:contexts[joint]};
 }
-// Text-only references: the source atlas has no separable surface for these muscles.
-export const reading=[
- {name:'咬肌',text:'主要上提下颌，浅层纤维也可辅助前伸。',joint:'颞下颌关节',moves:['闭口','前伸']},
- {name:'颞肌',text:'上提下颌，后部近水平的肌纤维还可使下颌后缩。',joint:'颞下颌关节',moves:['闭口','后缩']},
- {name:'翼内肌',text:'双侧收缩上提下颌并辅助前伸，单侧可参与对侧研磨运动。',joint:'颞下颌关节',moves:['闭口','前伸']},
-  {name:'翼外肌',text:'两侧下头协同可使髁突向前滑动，参与下颌前伸和张口。单侧收缩可使下颌向对侧偏移。上头参与关节盘与髁突协调。',joint:'颞下颌关节',moves:['前伸','张口','右侧移','左侧移']},
- {name:'背阔肌',text:'使上臂后伸、内收和内旋。手固定时可向上牵引躯干，例如引体向上。',joint:'肩关节',moves:['后伸','内收','内旋']},
- {name:'腹直肌',text:'双侧使躯干屈曲，压缩腹腔。胸廓固定时可帮助骨盆后倾。',joint:'躯干',moves:['屈曲']},
- {name:'腹内斜肌',text:'单侧使躯干向同侧旋转、侧屈，双侧参与屈曲。向右转体时右腹内斜肌与左腹外斜肌协同。',joint:'躯干',moves:['右旋转','左旋转','屈曲','右侧屈','左侧屈']},
- {name:'腹横肌',text:'收紧腹壁、调节腹内压，与其他深层肌协同稳定腰盆区。可在转体时稳定躯干，并非主要旋转动力。',joint:'躯干',moves:['右旋转','左旋转']},
- {name:'腰方肌',text:'骨盆固定时参与腰椎同侧侧屈；胸廓固定时可上提同侧骨盆。双侧可辅助伸展。',joint:'腰椎',moves:['右侧屈','左侧屈','伸展']},
- {name:'多裂肌',text:'参与椎间节段稳定。双侧收缩辅助伸展，单侧可辅助对侧旋转。',joint:'腰椎',moves:['伸展','右旋转','左旋转']},
-] satisfies {name:string;text:string;joint:Joint;moves:string[]}[];

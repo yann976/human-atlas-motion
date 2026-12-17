@@ -55,6 +55,15 @@ function closestRibs(tree:Tree,p:T.Vector3,pair:RibPair){
   }else if(key!==pair.a&&d<pair.second){pair.b=key;pair.second=d;}
  }
 }
+function appendFaces(list:Face[],g:T.BufferGeometry,rib?:string){
+ const pos=g.getAttribute('position'),index=g.getIndex()!.array;
+ const v=Array.from({length:pos.count},(_,j)=>new T.Vector3().fromBufferAttribute(pos,j));
+ for(let j=0;j<index.length;j+=3){
+  const face:Face=new T.Triangle(v[index[j]],v[index[j+1]],v[index[j+2]]);
+  if(rib)face.rib=rib;
+  list.push(face);
+ }
+}
 function surfaces(parts:PartSpec[],models:Models,ribsOnly:boolean){
  const groups=new Map<string,Face[]>();
  for(const part of parts){
@@ -64,13 +73,7 @@ function surfaces(parts:PartSpec[],models:Models,ribsOnly:boolean){
    if(ribsOnly&&!ribKeys.includes(key)||key==='vertebrae'&&!shoulderOrigins.has(id))return;
    const group=ribsOnly?(ribKeys.indexOf(key)<12?'right':'left'):key;
    const list=groups.get(group)??[];
-   const g=models.get(id)!,pos=g.getAttribute('position'),index=g.getIndex()!.array;
-   const v=Array.from({length:pos.count},(_,j)=>new T.Vector3().fromBufferAttribute(pos,j));
-   for(let j=0;j<index.length;j+=3){
-    const face:Face=new T.Triangle(v[index[j]],v[index[j+1]],v[index[j+2]]);
-    if(ribsOnly)face.rib=key;
-    list.push(face);
-   }
+   appendFaces(list,models.get(id)!,ribsOnly?key:undefined);
    groups.set(group,list);
   });
  }
@@ -167,6 +170,7 @@ function handComponents(source:T.BufferGeometry,id:string){
 // Rest weights depend on the source mesh and regional bone drivers, not
 // on a course's keyframes. Never share mutable positions between players.
 const weights=new WeakMap<T.BufferGeometry,Map<Joint,Influence[]>>();
+const tractPelvisWeight=(y:number)=>T.MathUtils.smoothstep(y,.84,.98);
 export function rigParts(joint:Joint,parts:PartSpec[],models:Models,linked=false){
  const levels=discs[joint];
  let trees:Map<string,Tree>|undefined;
@@ -222,7 +226,7 @@ export function rigParts(joint:Joint,parts:PartSpec[],models:Models,linked=false
     return {a:'arm',b:'blade',weight:id==='FJ1477'||id==='FJ1480'?0:T.MathUtils.smoothstep(p.y,1.29,1.38)};
    }
    if(part.name==='髂胫束'||part.name==='阔筋膜张肌'){
-    return {a:'thigh',b:'base',weight:T.MathUtils.smoothstep(p.y,.84,.98)};
+    return {a:'thigh',b:'base',weight:tractPelvisWeight(p.y)};
    }
    if(acrossKnee){
     const end=part.name==='缝匠肌'?.964:part.name==='股直肌'?.93:.828;
@@ -233,6 +237,20 @@ export function rigParts(joint:Joint,parts:PartSpec[],models:Models,linked=false
   });
   if(!rigid&&!levels&&!cached){
    if(drivers.length===2&&!calf&&!upperArm&&!acrossKnee&&part.name!=='阔筋膜张肌')smooth(skin,drivers,source.index!.array);
+   // The superficial insertion follows the iliotibial tract, not the
+   // nearest bone. Preserve direct femoral and pelvic attachments.
+   if(joint==='髋关节'&&part.name==='臀大肌'){
+    const faces:Face[]=[];
+    appendFaces(faces,models.get('FJ1423')!);
+    const tract=build(faces);
+    skin.forEach((s,j)=>{
+     if(s.weight===0||s.weight===1)return;
+     p.fromBufferAttribute(rest,j);
+     const d=distance(tract,p,.018);
+     const contact=1-T.MathUtils.smoothstep(d,.003,.018);
+     s.weight=T.MathUtils.lerp(s.weight,1-tractPelvisWeight(p.y),contact);
+    });
+   }
    const regions=weights.get(source)??new Map<Joint,Influence[]>();
    regions.set(joint,skin);weights.set(source,regions);
   }

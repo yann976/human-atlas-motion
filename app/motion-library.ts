@@ -50,7 +50,7 @@ const footParts=[
  ...leg,bone('距骨','talus',3385),bone('跟骨','foot',3360),bone('其余跗骨','foot',...tarsus.slice(1)),
  bone('跖骨','foot',...metatarsus),bone('籽骨','foot',...sesamoids),bone('趾骨','foot',...toes.flat()),
  muscle('胫骨前肌','base foot',1439),muscle('胫骨后肌','base foot',1440),
- muscle('腓骨长肌','base foot',1410),muscle('腓骨短肌','base foot',1409),
+ muscle('腓骨长肌','base foot',1410),muscle('腓骨短肌','base foot',1409),muscle('第三腓骨肌','base foot',1411),
  muscle('趾长伸肌','base foot',1406),muscle('足拇长伸肌','base foot',1408),
  muscle('比目鱼肌','base foot',1437),
  muscle('腓肠肌外侧头','base foot',1394),muscle('腓肠肌内侧头','base foot',1397),
@@ -77,7 +77,7 @@ const fingerAbductors='第一骨间背侧肌 第四骨间背侧肌 小指展肌'
 
 // Levels run caudal to cranial. A rib pair is driven by its matching vertebra.
 type Spine=keyof typeof spineLevels;
-function bilateral(name:string,driver:string,right:number,left:Id=`${right}M`){
+function bilateral(name:string,driver:string,right:Id,left:Id=`${right}M`){
  return [muscle('右'+name,driver,right),muscle('左'+name,driver,left)];
 }
 const sideNames=(side:string,names:string)=>words(names).map(n=>side+n).join(' ');
@@ -102,6 +102,9 @@ function spine(name:Spine,hash:string,pivot:Vector3,ranges:number[]){
   parts.push(bone('颈椎',top,...neck),...headBones(top,top,top),...relaxedArms,
    spinalDiscs(column,column.map(id=>tags[levels.indexOf(id)]??(lumbar.includes(id)?'base':top))),
    ...movingThorax,
+   ...bilateral('腹直肌','spine','FMA13377','FMA13378'),...bilateral('腹内斜肌','spine','FMA13892','FMA13893'),
+   ...bilateral('腹横肌','spine','FMA22344','FMA22345'),...bilateral('多裂肌','spine','FMA22878','FMA22879'),
+   ...bilateral('腰方肌','spine','FMA22348','FMA22349'),
    muscle('右腹外斜肌','spine',1452),muscle('左腹外斜肌','spine','1452M'),
    muscle('右胸最长肌','spine',1535),muscle('左胸最长肌','spine','1535M'),
    ...bilateral('腰髂肋肌','spine',1527));
@@ -110,25 +113,25 @@ function spine(name:Spine,hash:string,pivot:Vector3,ranges:number[]){
   if(name!=='胸椎')parts.push(...bilateral('腰回旋肌','spine',1522));
   if(name==='腰椎')parts.push(bone('胸椎',top,...chest));
  }
- const front=both(isNeck?'头长肌 胸锁乳突肌':'腹外斜肌');
+ const front=both(isNeck?'头长肌 胸锁乳突肌':'腹外斜肌 腹内斜肌 腹直肌');
  const lateral=name==='腰椎'?'腰髂肋肌':'腰髂肋肌 胸髂肋肌';
  const back=both(isNeck?'头夹肌 头半棘肌 颈最长肌 颈夹肌 颈半棘肌 头最长肌':
-  `胸最长肌 ${lateral} ${name==='腰椎'?'':'胸半棘肌 胸棘肌'}`);
+  `胸最长肌 多裂肌 ${lateral} ${name==='腰椎'?'':'胸半棘肌 胸棘肌'}`);
  const rotators=name==='胸椎'?'胸回旋肌 胸半棘肌':name==='腰椎'?'腰回旋肌':'胸回旋肌 腰回旋肌 胸半棘肌';
  const moves=[
-  action(isNeck?'前屈':'屈曲',ranges[0],isNeck?'下颌靠近胸前，观察颈椎逐节前屈。':'主动卷起时，双侧腹外斜肌与腹直肌、腹内斜肌共同屈曲躯干。后两者无独立模型。',front,isNeck?both('前斜角肌'):'',back),
+  action(isNeck?'前屈':'屈曲',ranges[0],isNeck?'下颌靠近胸前，观察颈椎逐节前屈。':'主动卷起时，双侧腹外斜肌与腹直肌、腹内斜肌共同屈曲躯干。',front,isNeck?both('前斜角肌'):'',back,false,isNeck?'':both('腹横肌')),
   action(isNeck?'后伸':'伸展',ranges[1],'从侧面观察脊柱向后伸展。',back,'',front),
   ...['右','左'].map(side=>action(`${side}侧屈`,ranges[2],`向${side}侧弯曲，比较两侧肌肉长度的变化。`,
-   sideNames(side,isNeck?'前斜角肌 中斜角肌 胸锁乳突肌':'胸最长肌 腹外斜肌'),
+   sideNames(side,isNeck?'前斜角肌 中斜角肌 胸锁乳突肌':'胸最长肌 腹外斜肌 腹内斜肌 腰方肌'),
    sideNames(side,isNeck?'头夹肌 颈夹肌 颈最长肌 头最长肌 头半棘肌 颈半棘肌 后斜角肌':lateral),
-   sideNames(side==='右'?'左':'右',isNeck?'胸锁乳突肌 中斜角肌':'胸最长肌 腹外斜肌'))),
+   sideNames(side==='右'?'左':'右',isNeck?'胸锁乳突肌 中斜角肌':'胸最长肌 腹外斜肌 腹内斜肌 腰方肌'))),
   ...['右','左'].map(side=>{
    const other=side==='右'?'左':'右';
    return action(`${side}旋转`,ranges[3],isNeck?`向${side}转头，${other}侧胸锁乳突肌与${side}侧头夹肌协同。`:
     `向${side}旋转，观察${other}腹外斜肌。${name==='腰椎'?'腰椎轴向旋转本来就小，可开启起点对照。':''}`,
-    isNeck?`${other}胸锁乳突肌 ${side}头夹肌`:`${other}腹外斜肌`,
+    isNeck?`${other}胸锁乳突肌 ${side}头夹肌`:`${other}腹外斜肌 ${side}腹内斜肌`,
     isNeck?`${other}头半棘肌 ${other}颈半棘肌 ${other}颈回旋肌 ${side}颈夹肌 ${side}头最长肌`:sideNames(other,rotators),
-    isNeck?`${side}胸锁乳突肌 ${other}头夹肌`:`${side}腹外斜肌`);
+    isNeck?`${side}胸锁乳突肌 ${other}头夹肌`:`${side}腹外斜肌 ${other}腹内斜肌`,false,isNeck?'':both('腹横肌'));
   }),
  ];
  return region(hash,pivot,parts,moves);
@@ -163,19 +166,20 @@ export const library:Record<Exclude<Joint,'肘关节'|'膝关节'>,Region>={
   ...(['中束','前束','后束'] as const).map((n,i)=>muscle('三角肌'+n,i===1?'clavicle arm':'blade arm',[1467,1468,1513][i])),
   muscle('冈上肌','blade arm',1506),muscle('冈下肌','blade arm',1500),muscle('肩胛下肌','blade arm',1504),
   muscle('小圆肌','blade arm',1508),muscle('大圆肌','blade arm',1507),
+  muscle('背阔肌','base arm','FMA13358'),
   muscle('胸大肌腹部','base arm',1446),muscle('胸大肌锁骨部','clavicle arm',1447),muscle('胸大肌胸肋部','base arm',1464),
   muscle('喙肱肌','blade arm',1488),
  ],[
   action('前屈',165,'上臂向前上举，肩胛骨随之上回旋。胸大肌主要由锁骨部参与屈肩。','三角肌前束',`喙肱肌 胸大肌锁骨部 ${biceps} 前锯肌 斜方肌上部 斜方肌下部`,'三角肌后束 大圆肌 肱三头肌长头',false,'冈上肌 冈下肌 肩胛下肌 小圆肌'),
-  action('后伸',45,'上臂向后摆，肱三头肌中只有长头跨过肩关节。','三角肌后束 大圆肌','肱三头肌长头','三角肌前束'),
-  action('外展',160,'从体侧上举，观察肱骨外展、外旋和肩胛骨上回旋的配合。','三角肌中束 冈上肌','三角肌前束 前锯肌 斜方肌上部 斜方肌下部',`${chestMuscle} 大圆肌`,false,'冈下肌 肩胛下肌 小圆肌'),
-  action('内收',160,'从上举位回到体侧。主动下拉时肱三头肌长头可辅助内收。',`大圆肌 ${chestMuscle}`,'喙肱肌 肱三头肌长头 小圆肌 肩胛下肌','三角肌中束 冈上肌',true),
-  action('内旋',60,'屈肘近直角，肱骨绕长轴向内转，前臂摆向腹部。观察前臂像指针一样扫过的弧线。',`肩胛下肌 ${chestMuscle} 大圆肌`,'三角肌前束','冈下肌 小圆肌'),
+  action('后伸',45,'上臂向后摆，肱三头肌中只有长头跨过肩关节。','三角肌后束 大圆肌 背阔肌','肱三头肌长头','三角肌前束'),
+  action('外展',160,'从体侧上举，观察肱骨外展、外旋和肩胛骨上回旋的配合。','三角肌中束 冈上肌','三角肌前束 前锯肌 斜方肌上部 斜方肌下部',`${chestMuscle} 大圆肌 背阔肌`,false,'冈下肌 肩胛下肌 小圆肌'),
+  action('内收',160,'从上举位回到体侧。主动下拉时肱三头肌长头可辅助内收。',`大圆肌 背阔肌 ${chestMuscle}`,'喙肱肌 肱三头肌长头 小圆肌 肩胛下肌','三角肌中束 冈上肌',true),
+  action('内旋',60,'屈肘近直角，肱骨绕长轴向内转，前臂摆向腹部。观察前臂像指针一样扫过的弧线。',`肩胛下肌 ${chestMuscle} 大圆肌 背阔肌`,'三角肌前束','冈下肌 小圆肌'),
   action('外旋',80,'上臂靠近体侧，肱骨绕长轴向外转，前臂向外摆，观察冈下肌与小圆肌。','冈下肌 小圆肌','三角肌后束','肩胛下肌'),
   action('水平内收',110,'上臂抬至肩高后向胸前靠拢。',`${chestMuscle} 三角肌前束`,'喙肱肌','三角肌后束'),
   action('水平外展',110,'上臂从胸前水平打开。','三角肌后束','冈下肌 小圆肌',`${chestMuscle} 三角肌前束`,true),
   action('肩胛面上举',155,'沿冠状面前方约 30° 的平面抬臂，同时观察肩胛骨上回旋。','三角肌中束 冈上肌','三角肌前束 前锯肌 斜方肌上部 斜方肌下部','大圆肌',false,'冈下肌 肩胛下肌 小圆肌'),
-  action('外展位内旋',65,'上臂外展约 90°、肘屈曲约 90°，前臂向下摆。以前臂近水平为中立位。',`肩胛下肌 ${chestMuscle} 大圆肌`,'三角肌前束','冈下肌 小圆肌',false,'三角肌中束 冈上肌'),
+  action('外展位内旋',65,'上臂外展约 90°、肘屈曲约 90°，前臂向下摆。以前臂近水平为中立位。',`肩胛下肌 ${chestMuscle} 大圆肌 背阔肌`,'三角肌前束','冈下肌 小圆肌',false,'三角肌中束 冈上肌'),
   action('外展位外旋',95,'保持上臂外展，前臂向上摆。角度表示肱骨旋转量。','冈下肌 小圆肌','三角肌后束','肩胛下肌',false,'三角肌中束 冈上肌'),
   action('环转',360,'上臂远端描绘闭合曲线。屈伸与收展连续组合，肌肉分阶段参与，不等于肱骨转一整圈。','','','',false,'冈上肌 冈下肌 小圆肌 肩胛下肌'),
  ]),
@@ -253,7 +257,7 @@ export const library:Record<Exclude<Joint,'肘关节'|'膝关节'>,Region>={
   bone('右股骨','thigh',3365),...leftLeg,hipFoot,
   muscle('臀大肌','base thigh',1418),muscle('臀中肌','base thigh',1419),muscle('臀小肌','base thigh',1420),
   muscle('髂肌','base thigh',1422),muscle('腰大肌','base thigh',1431),muscle('梨状肌','base thigh',1428),
-  muscle('股方肌','base thigh',1432),muscle('长收肌','base thigh',1402),muscle('大收肌','base thigh',1403),
+  muscle('股方肌','base thigh',1432),muscle('长收肌','base thigh',1402),muscle('大收肌','base thigh',1403),muscle('小收肌','base thigh',1404),
   muscle('短收肌','base thigh',1401),muscle('耻骨肌','base thigh',1427),
   bone('右髌骨','patella',3381),bone('右胫骨','shin',3387),bone('右腓骨','shin',3366),
   muscle('股直肌','base thigh',1433),muscle('股二头肌长头','base thigh',1395),muscle('股二头肌短头','base thigh',1444),
@@ -266,22 +270,22 @@ export const library:Record<Exclude<Joint,'肘关节'|'膝关节'>,Region>={
  ],[
   action('屈曲',95,'骨盆固定，伸膝抬腿。与屈膝位屈髋比较。','髂肌 腰大肌','股直肌 耻骨肌 缝匠肌 阔筋膜张肌 长收肌 短收肌','臀大肌 股二头肌长头 半腱肌 半膜肌'),
   action('伸展',25,'股骨向后摆动。股二头肌只有长头跨髋。','臀大肌 半膜肌 半腱肌 股二头肌长头','大收肌','髂肌 腰大肌 股直肌'),
-  action('外展',45,'股骨向外侧张开。','臀中肌 臀小肌','缝匠肌 阔筋膜张肌','大收肌 长收肌 短收肌 股薄肌'),
-  action('内收',45,'从外展位向中线靠拢。','大收肌 长收肌 短收肌','耻骨肌 股薄肌','臀中肌 臀小肌',true),
+  action('外展',45,'股骨向外侧张开。','臀中肌 臀小肌','缝匠肌 阔筋膜张肌','大收肌 长收肌 短收肌 小收肌 股薄肌'),
+  action('内收',45,'从外展位向中线靠拢。','大收肌 长收肌 短收肌','耻骨肌 股薄肌 小收肌','臀中肌 臀小肌',true),
   action('内旋',35,'屈膝作指针：股骨向内旋，小腿向外摆。观察髌骨朝向和臀中、臀小肌前部。','臀小肌','臀中肌 阔筋膜张肌',`梨状肌 股方肌 ${deepRotators}`),
   action('外旋',45,'保持膝弯曲，股骨向外转，小腿向内摆。观察深层外旋肌。',`臀大肌 梨状肌 股方肌 ${deepRotators}`,'缝匠肌','臀小肌 阔筋膜张肌'),
   action('屈膝位屈髋',120,'预先屈膝约 85°，再屈髋。腘绳肌在膝端缩短，对屈髋的被动限制通常减小。','髂肌 腰大肌','股直肌 耻骨肌 缝匠肌 阔筋膜张肌','臀大肌 股二头肌长头 半腱肌 半膜肌'),
   action('环转',360,'伸膝位，股骨远端连续经过前方、外侧、后方和内侧，形成闭合曲线。','','','',false,deepRotators),
  ]),
  踝关节:region('ankle',ankle,footParts,[
-  action('背屈',20,'前足抬起，足背向小腿靠近。','胫骨前肌','趾长伸肌 足拇长伸肌',`比目鱼肌 ${calf}`),
-  action('跖屈',48,'足尖下压，观察腓肠肌与比目鱼肌如何通过跟腱牵拉跟骨。',`比目鱼肌 ${calf}`,'腓骨长肌 腓骨短肌 胫骨后肌 趾长屈肌 足拇长屈肌 跖肌','胫骨前肌'),
+  action('背屈',20,'前足抬起，足背向小腿靠近。','胫骨前肌','趾长伸肌 足拇长伸肌 第三腓骨肌',`比目鱼肌 ${calf}`),
+  action('跖屈',48,'足尖下压，观察腓肠肌与比目鱼肌如何通过跟腱牵拉跟骨。',`比目鱼肌 ${calf}`,'腓骨长肌 腓骨短肌 胫骨后肌 趾长屈肌 足拇长屈肌 跖肌','胫骨前肌 第三腓骨肌'),
  ]),
  足部:region('foot',point(-75,48,-25),footParts,[
-  action('内翻',28,'足底转向内侧。','胫骨后肌 胫骨前肌','趾长屈肌 足拇长屈肌','腓骨长肌 腓骨短肌'),
-  action('外翻',15,'足底转向外侧。','腓骨长肌 腓骨短肌','趾长伸肌','胫骨前肌 胫骨后肌'),
-  action('旋前',14,'非负重示意：外翻、外展并伴随背屈。','腓骨长肌 腓骨短肌','趾长伸肌','胫骨后肌'),
-  action('旋后',20,'非负重示意：内翻、内收并伴随跖屈。','胫骨后肌','胫骨前肌','腓骨长肌 腓骨短肌'),
+  action('内翻',28,'足底转向内侧。','胫骨后肌 胫骨前肌','趾长屈肌 足拇长屈肌','腓骨长肌 腓骨短肌 第三腓骨肌'),
+  action('外翻',15,'足底转向外侧。','腓骨长肌 腓骨短肌','趾长伸肌 第三腓骨肌','胫骨前肌 胫骨后肌'),
+  action('旋前',14,'非负重示意：外翻、外展并伴随背屈。','腓骨长肌 腓骨短肌','趾长伸肌 第三腓骨肌','胫骨后肌'),
+  action('旋后',20,'非负重示意：内翻、内收并伴随跖屈。','胫骨后肌','胫骨前肌','腓骨长肌 腓骨短肌 第三腓骨肌'),
  ]),
  足趾:region('toes',point(-124,19,76),[
   bone('跗骨','base',3385,...tarsus),bone('跖骨','base',...metatarsus),bone('籽骨','d0_0',...sesamoids),
@@ -342,13 +346,16 @@ export const library:Record<Exclude<Joint,'肘关节'|'膝关节'>,Region>={
  颞下颌关节:region('jaw',point(0,1579,-4),[
   ...headBones('base','jaw'),reference('颈椎','base',...neck),spinalDiscs(neck,'base'),
   ...bilateral('二腹肌前腹','base jaw',1556,1555),...bilateral('下颌舌骨肌','base jaw',1583,1562),
+  ...bilateral('咬肌浅部','base jaw','FMA49001','FMA49002'),...bilateral('咬肌深部','base jaw','FMA49004','FMA49005'),
+  ...bilateral('颞肌','base jaw','FMA49007','FMA49008'),...bilateral('翼内肌','base jaw','FMA49012','FMA49013'),
+  ...bilateral('翼外肌下头','base jaw','FMA49022','FMA49023'),...bilateral('翼外肌上头','base jaw','FMA49024','FMA49025'),
   ...bilateral('颏舌骨肌','base jaw',1580,1559),
  ],[
-  action('张口',23,'舌骨固定时，舌骨上肌群下压下颌。随张口加大，髁突向前下方滑动。闭口肌群与张口方向相反。',both('二腹肌前腹'),both('下颌舌骨肌 颏舌骨肌')),
-  action('闭口',23,'咬肌、颞肌和翼内肌上提下颌，这三块肌肉无独立模型。','','',both('二腹肌前腹 下颌舌骨肌 颏舌骨肌'),true),
-  action('前伸',8,'双侧髁突向前滑动，主要由两侧翼外肌协同完成，图中未显示翼外肌。'),
-   action('后缩',8,'从前伸位返回。颞肌后部纤维参与后缩，图中未显示颞肌。','',both('二腹肌前腹'),'',true),
-   ...['右','左'].map(side=>action(side+'侧移',6,`下颌向${side}侧偏移，对侧髁突向前内侧滑动。翼外肌等参与，原图谱没有相应的独立肌肉网格。`)),
+  action('张口',23,'舌骨固定时，舌骨上肌群下压下颌。翼外肌下头牵引髁突向前。',both('二腹肌前腹 翼外肌下头'),both('下颌舌骨肌 颏舌骨肌'),both('咬肌浅部 咬肌深部 颞肌 翼内肌')),
+  action('闭口',23,'咬肌、颞肌和翼内肌上提下颌。翼外肌上头参与关节盘与髁突的协调。',both('咬肌浅部 咬肌深部 颞肌 翼内肌'),'',both('二腹肌前腹 下颌舌骨肌 颏舌骨肌'),true,both('翼外肌上头')),
+  action('前伸',8,'两侧翼外肌下头牵引髁突向前滑动。',both('翼外肌下头'),both('咬肌浅部 翼内肌'),both('颞肌')),
+  action('后缩',8,'从前伸位返回，主要观察颞肌后部纤维。',both('颞肌'),both('二腹肌前腹 咬肌深部'),both('翼外肌下头'),true),
+  ...['右','左'].map(side=>action(side+'侧移',6,`下颌向${side}侧偏移，对侧髁突向前内侧滑动。`,sideNames(side==='右'?'左':'右','翼外肌下头 翼内肌'),side+'颞肌')),
  ]),
  胸廓:region('breathing',point(0,1250,-30),[
   bone('胸椎','base',...chest),bone('腰椎','base',...lumbar),

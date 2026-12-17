@@ -1,21 +1,22 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Activity,ChevronRight,Eye,EyeOff,List,Pause,Play,Repeat,RotateCcw,StepBack,StepForward,Undo2,X} from 'lucide-react';
+import {List,RotateCcw,X} from 'lucide-react';
+import {PlaybackControls,StructureList,usePlaybackClock,useVisibility} from './motion-controls';
 import {joints,jointList,regions,related,shownRole,type Joint,type Link} from './motion-data';
-import {actionName,counterparts,linkTitle,mechanics,measure,partName,partTitle,reading,regionName} from './motion-study';
+import {actionName,counterparts,linkTitle,mechanics,measure,partName,partTitle,regionName} from './motion-study';
 import {motionRange,courseRange} from './motion-range';
 import {landmarks,muscleFunction} from './muscle-guide';
 import {modelExtent} from './model-extent';
-import {createView,opacityFor,type Models,type Visibility,type Preview} from './motion-view';
+import {createView,focusedVisibility,opacityFor,type Visibility,type Preview} from './motion-view';
 import {roleColors} from './motion-appearance';
-import './motion.css';
-import {Credits} from './credits';
+import {About,Modules} from './navigation';
+import {useModels} from './model-store';
+import type {Atlas} from './anatomy';
 import {CourseList,modes,useBookmarks,type Mode} from './course-library';
 import {Bookmark} from 'lucide-react';
 import {excursionText,type Course} from './movement-courses';
 import {basicCourse,courseTitle,directory,familyOf,primary,variation} from './course-index';
 import {coursePlan} from './course-view';
 
-interface Props {models:Models|null;error:string;progress:number;initial:Joint;study?:Link}
 type Drawer='regions'|'parts'|null;
 const all:Visibility={};
 const regionTerms=(name:Joint)=>[name,regionName(name),name==='躯干'?'卷腹':'',
@@ -23,13 +24,12 @@ const regionTerms=(name:Joint)=>[name,regionName(name),name==='躯干'?'卷腹':
  ...joints[name].parts.filter(p=>!p.reference).flatMap(p=>[p.name,partName(p.name)])];
 const muscleIndex=[...new Set(jointList.flatMap(j=>joints[j].parts.map(p=>p.name)))].filter(n=>muscleFunction(n))
  .map(name=>({name,terms:name+' '+partTitle(name),links:related(name),description:muscleFunction(name).join('')}));
-function readingLink(item:typeof reading[number],move:string):Link{
- return {joint:item.joint,index:joints[item.joint].actions.findIndex(a=>a.name===move),muscle:item.name};
-}
 
-export function Motion({initial,study,...props}:Props){
+const motionModels=new Set(jointList.flatMap(j=>joints[j].parts.flatMap(p=>p.ids)));
+export default function Motion({initial,atlas}:{initial:Joint;atlas:Atlas}){
+ const props=useModels(atlas,motionModels);
  const dialog=useRef<HTMLDialogElement>(null);
- const credits=useRef<HTMLDialogElement>(null);
+
  const [region,setRegion]=useState(initial);
  const [mode,setMode]=useState<Mode>('基本运动');
  const [muscle,setMuscle]=useState('');
@@ -47,12 +47,11 @@ export function Motion({initial,study,...props}:Props){
   const term=query.trim().replaceAll('食指','示指');
  const inLibrary=term?directory.filter(f=>f.category==='扩展运动'&&f.choices.some(c=>term.split(/\s+/).every(s=>c.terms.includes(s)))).length:0;
  const matches=term?muscleIndex.filter(m=>m.terms.includes(term)||m.description.includes(term)):[];
- const notes=term?reading.filter(m=>m.name.includes(term)||m.text.includes(term)):[];
  const basicHits=term?directory.filter(f=>f.category==='基本运动').flatMap(f=>{
   const hit=f.choices.find(c=>[c.name,linkTitle(c.components[0].joint,c.components[0].index)].some(n=>n.replace(/[ ·]/g,'').includes(term.replace(/[ ·]/g,''))));
   return hit?[hit]:[];
  }):[];
- const [link,setLink]=useState<Link|undefined>(study?.joint===initial?study:undefined);
+ const [link,setLink]=useState<Link>();
   useEffect(()=>{setRegion(initial);setDrawer(null);setLink(l=>l?.joint===initial?l:undefined);setCourse(c=>c&&primary(c)===initial?c:undefined);},[initial]);
  useEffect(()=>{
   const el=dialog.current!;
@@ -73,22 +72,15 @@ export function Motion({initial,study,...props}:Props){
  }
  return <dialog ref={dialog} lang="zh-CN" className="motion" aria-label="运动解剖" onCancel={e=>{e.preventDefault();setDrawer(null);}} onKeyDown={e=>e.stopPropagation()}>
   <header className="m-header">
-   <strong><Activity size={22}/>运动解剖</strong>
+   <Modules active="运动解剖"/>
     <button className="m-mobile" onClick={()=>setDrawer('regions')}><List size={17}/>目录</button>
     <div className="m-links">
      <select className="m-library" aria-label="动作库" value={mode} onChange={e=>browse('',e.target.value as Mode)}>
       {modes.map(m=><option key={m}>{m}</option>)}
      </select>
-    <button aria-label="关于与致谢" onClick={()=>credits.current?.showModal()}>关于</button>
-    <a href="#atlas">全身图谱 <ChevronRight size={15}/></a>
+    <About/>
    </div>
   </header>
-  <dialog className="m-credits" ref={credits} aria-labelledby="credits-title" onCancel={e=>e.stopPropagation()}>
-   <div className="m-heading"><h2 id="credits-title">关于与致谢</h2>
-    <button aria-label="关闭关于与致谢" onClick={()=>credits.current?.close()}><X size={18}/></button>
-   </div>
-   <Credits/>
-  </dialog>
   {drawer&&<button className="m-shade" aria-label="关闭面板" onClick={()=>setDrawer(null)}/>}
   <nav ref={nav} className={`m-nav ${drawer==='regions'?'open':''}`}>
    <div className="m-heading">{muscle?'相关动作':mode}{muscle&&<button onClick={()=>browse('')}>清除肌肉</button>}<button className="m-mobile" aria-label="关闭部位" onClick={()=>setDrawer(null)}><X/></button></div>
@@ -97,7 +89,6 @@ export function Motion({initial,study,...props}:Props){
     {!!basicHits.length&&<section><h3>基本动作</h3>{basicHits.map(c=><button key={c.name} onClick={()=>openCourse(c)}>{c.name}</button>)}</section>}
     {!!inLibrary&&<section><button onClick={()=>browse('','扩展运动',term)}>搜索扩展运动<small className="m-ready">{inLibrary} 个动作</small></button></section>}
     {matches.some(m=>m.terms.includes(term))&&<section><h3>肌肉 · 点击学习</h3>{matches.filter(m=>m.terms.includes(term)).map(m=><button key={m.name} onClick={()=>choose(m.links[0].joint,m.links[0])}>{partName(m.name)}<small>{m.links.length} 个动作</small></button>)}</section>}
-    {!!notes.length&&<section><h3>功能补充 · 无独立模型</h3>{notes.map(item=><button key={item.name} onClick={()=>choose(item.joint,readingLink(item,item.moves[0]))}>{item.name}<small>图文</small></button>)}</section>}
    {regions.map(group=>{
      const items=group.items.filter(([name])=>!term||regionTerms(name).some(s=>s.includes(term)));
     return items.length>0&&<section key={group.group}>
@@ -115,8 +106,8 @@ export function Motion({initial,study,...props}:Props){
  </dialog>;
 }
 
-interface PlayerProps extends Omit<Props,'initial'> {course?:Course;openCourse:(c:Course,m?:string)=>void;suspended:boolean;browse:(m:string)=>void;joint:Joint;drawer:Drawer;setDrawer:(d:Drawer)=>void;start?:Link;jump:(l:Link)=>void}
-function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspended,browse,course,openCourse,bookmarks}:PlayerProps&{bookmarks:ReturnType<typeof useBookmarks>}){
+interface PlayerProps extends ReturnType<typeof useModels> {course?:Course;openCourse:(c:Course,m?:string)=>void;suspended:boolean;browse:(m:string)=>void;joint:Joint;drawer:Drawer;setDrawer:(d:Drawer)=>void;start?:Link;jump:(l:Link)=>void}
+function Player({models,error,progress,retry,joint,drawer,setDrawer,start,jump,suspended,browse,course,openCourse,bookmarks}:PlayerProps&{bookmarks:ReturnType<typeof useBookmarks>}){
   const {actions}=joints[joint];
   const plan=useMemo(()=>course?coursePlan(course):undefined,[course]);
   const parts=plan?.parts??joints[joint].parts;
@@ -145,9 +136,8 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
  const [compare,setCompare]=useState(false);
  const [loaded,setLoaded]=useState(false);
   const canLoad=!course&&(joint==='肘关节'||(joint==='膝关节'&&direction<2));
- const [note,setNote]=useState(reading.find(n=>n.name===start?.muscle));
   const [multi,setMulti]=useState(false),[selected,setSelected]=useState<string[]>(()=>{
-   if(!start?.muscle||note)return [];
+   if(!start?.muscle)return [];
    const part=parts.find(p=>p.name===start.muscle)??parts.find(p=>'右'+p.name===start.muscle);
    return part?[part.name]:[];
   });
@@ -160,7 +150,6 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
  const contributions=plan&&detail?plan.contributions(parts.find(p=>p.name===selected[0])!,segment):[];
  const purpose=detail?muscleFunction(selected[0]):undefined;
  const extent=selected.length===1?modelExtent(selected[0],true):undefined;
- const hasCostalMargin=parts.some(p=>p.name==='肋软骨');
  const hoverNote=preview&&modelExtent(preview.name,true);
  const source=selected.length===1?plan?.sourceNames.get(selected[0])??selected[0]:'';
  const links=useMemo(()=>source?related(source):[],[source]);
@@ -171,7 +160,8 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
   return [...new Set([twin,...family])].filter(n=>parts.some(p=>p.name===n));
  },[joint,selected,source,parts]);
  const displayName=(name:string)=>plan?.sourceNames.has('左'+name)?'右'+partName(name):partName(name);
- const [visibility,setVisibility]=useState(all),[history,setHistory]=useState<Visibility[]>([]);
+ const layers=useVisibility();
+ const {visibility,change,opacity}=layers;
  const hovered=preview&&parts.find(p=>p.name===preview.name&&opacityFor(p,visibility)>0);
  const list=useRef<HTMLDivElement>(null),details=useRef<HTMLDivElement>(null);
  function showDetails(){
@@ -184,7 +174,6 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
  const chooseRef=useRef(select);
  chooseRef.current=select;
  function select(name:string,fromModel=false){
-  setNote(undefined);
   setSelected(old=>multi?(old.includes(name)?old.filter(s=>s!==name):[...old,name]):old.length===1&&old[0]===name?[]:[name]);
   if(fromModel)list.current?.querySelector(`[data-name="${name}"]`)?.scrollIntoView({block:'nearest'});
  }
@@ -196,7 +185,7 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
  }
  useEffect(()=>{
   if(!models||!host.current)return;
-   try{view.current=createView(host.current,models,joint,name=>chooseRef.current(name,true),setPreview,plan);}
+   try{view.current=createView(host.current,models,joint,name=>chooseRef.current(name,true),setPreview,{plan});}
   catch(err){console.error(err);setFailed(true);}
   return()=>{view.current?.dispose();view.current=null;};
   },[models,joint,plan]);
@@ -205,18 +194,8 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
   if(range.opposite!==undefined)setDirection(range.opposite);
   else setReturning(r=>!r);
  }
- useEffect(()=>{
-   if(suspended||!playing||!models||failed||finished)return;
-  let last=performance.now(),frame=0;
-  const tick=(now:number)=>{
-   const delta=Math.max(0,Math.min(now-last,100))*(max-min)/(plan?.combined?3800:course?5000:range.split?6000:4500)*speed;
-   last=now;
-   setAngle(a=>Math.min(max,Math.max(min,a+(backward?-delta:delta))));
-   frame=requestAnimationFrame(tick);
-  };
-  frame=requestAnimationFrame(tick);
-  return()=>cancelAnimationFrame(frame);
-  },[playing,backward,speed,models,failed,max,min,range,finished,suspended]);
+ usePlaybackClock(!suspended&&playing&&!!models&&!failed&&!finished,
+  plan?.combined?3800:course?5000:range.split?6000:4500,speed,phase.from,phase.to,setAngle);
  useEffect(()=>{
    if(suspended||!playing||!finished)return;
    if(!loop){setPlaying(false);return;}
@@ -227,7 +206,7 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
   const timer=setTimeout(reverseDirection,800);
   return()=>clearTimeout(timer);
   },[playing,finished,loop,range,suspended]);
- useEffect(()=>{details.current?.scrollTo(0,0);},[selected,note]);
+ useEffect(()=>{details.current?.scrollTo(0,0);},[selected]);
  function play(d:number,mode=full){
   setFull(mode);
   setAngle(course?0:motionRange(joint,d,mode).start);
@@ -239,28 +218,9 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
   if(!range.circle&&next!==angle&&(next<angle)!==backward)reverseDirection();
   setPlaying(false);setAngle(next);
  }
- function change(next:Visibility){
-  setHistory(h=>[...h.slice(-39),visibility]);
-  setVisibility(next);
- }
- function opacity(names:string[],value:number){
-  const next={...visibility};
-  names.forEach(name=>next[name]=value);
-  change(next);
- }
  function isolate(ghost=false){
-  const next:Record<string,number>={};
-  const keepBones=parts.some(p=>selected.includes(p.name)&&p.roles[0]!=='骨骼');
-  for(const p of parts){
-    if(selected.includes(p.name)||(keepBones&&p.roles[0]==='骨骼')||
-     (p.name.endsWith('跟腱')&&selected.some(s=>s.startsWith('左')===p.name.startsWith('左')&&/^(左)?(腓肠肌|比目鱼肌)/.test(s)))||
-     (p.name.endsWith('髂胫束')&&selected.some(s=>s.startsWith('左')===p.name.startsWith('左')&&/^(左)?(阔筋膜张肌|臀大肌)$/.test(s)))||
-     (p.name==='屈肌支持带'&&selected.some(s=>landmarks(s)?.slice(0,2).some(text=>text.includes('屈肌支持带')))))next[p.name]=1;
-   else next[p.name]=ghost?.12:0;
-  }
-  change(next);
+  change(focusedVisibility(parts,selected,ghost));
  }
- const undo=()=>{if(history.length){setVisibility(history[history.length-1]);setHistory(history.slice(0,-1));}};
  const variants=family.choices.length>1&&<label className="m-variants">
    {family.category==='基本运动'?'体位':'变式'}
   <select aria-label="切换体位或变式" value={current.name} onChange={e=>openCourse(family.choices.find(c=>c.name===e.target.value)!,selected.length===1?selected[0]:'')}>
@@ -269,15 +229,10 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
  </label>;
  const buttons=<div className="m-actions">{actions.map((a,i)=><button key={a.name} aria-pressed={!reset&&active===i} onClick={()=>play(i)}>{actionName(a.name)}</button>)}</div>;
  const explanation=<div ref={details} className="m-explanation" tabIndex={0} aria-label="功能与动作说明">
-    {note&&<section className="m-guide"><strong>{note.name} · 无独立模型</strong><p>{note.text}</p>
-     观察相关运动（不着色）{note.moves.map(move=><button key={move} onClick={()=>play(readingLink(note,move).index)}>{actionName(move)}</button>)}
-     <button onClick={()=>setNote(undefined)}>收起</button>
-    </section>}
    {detail&&purpose&&<section className="m-guide">
      <strong>{plan?.sourceNames.has('左'+selected[0])?'右':''}{partTitle(selected[0])} · {currentRole(parts.find(p=>p.name===selected[0])!)}</strong>
      {contributions.length>1&&<p>分开做时：{contributions.map(v=>`${v.joint}${v.action}为${v.role}`).join('；')}。</p>}
-    {extent?<p className="m-extent"><b>{extent.label}：</b>{extent.text}</p>
-     :<small>模型仅示意走行，附着细节未逐一确认。</small>}
+    {extent&&<p className="m-extent"><b>{extent.label}：</b>{extent.text}</p>}
     <p><b>功能：</b>{purpose[0]}</p>
     <dl>{['起点','止点','神经'].map((key,i)=><div key={key}><dt>{key}</dt><dd>{detail[i]}</dd></div>)}</dl>
      <p>{purpose[1]}</p>
@@ -297,8 +252,6 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
      <p>{course.note}</p>
      {plan?.antagonistNotes[segment]&&<p>{plan.antagonistNotes[segment]}</p>}
      {plan&&plan.segments.length>1&&<p>当前阶段：{plan.segments[segment].map(v=>linkTitle(v.joint,v.index)).join('、')}</p>}
-     {reading.filter(n=>course.components.some(v=>v.joint===n.joint&&n.moves.includes(joints[v.joint].actions[v.index].name))).map(n=>
-      <details key={n.name}><summary>{n.name} · 无独立模型</summary><p>{n.text}</p></details>)}
      {course.group==='特定体位'&&<p>比较时看固定部位的角度和跨关节肌肉的长度。切换正面、侧面或背面只改变观察方向。</p>}
      <div>{course.group==='发力条件'?'目标肌群对应动作':'分解动作'} {course.components.map(v=>
        <button key={v.joint+v.index} onClick={()=>openCourse(basicCourse(v.joint,v.index),source)}>{linkTitle(v.joint,v.index)}</button>)}</div>
@@ -307,30 +260,29 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
        const a=joints[j].actions[index];
        return <p key={j+index}><b>{linkTitle(j,index)}</b> · {mechanics(j,a.name).plane}<br/>{a.note}
         {opposed.length>0&&<><br/>该分量的拮抗肌：{opposed.map(partName).join('、')}。</>}
-        {j==='颞下颌关节'&&a.name==='张口'&&<><br/>拮抗肌：咬肌、颞肌、翼内肌（无独立模型）。</>}</p>;
+        </p>;
       })}
      </details>
      <p><small>角色按当前阶段和示范条件标注，不表示实测肌电。不同分量的作用可能相反。{plan?.mirrors.size?'对称动作的左侧肢体采用镜像示范。':plan?.boneRows.some(b=>b.left)&&'四肢肌肉主要示范右侧，对侧骨骼为镜像。'}形变近似，不计算负荷、接触力或平衡。</small></p>
     </section>:<>
-   {!detail&&selected.length<2&&<p>{joint==='颈部'?'头半棘肌的胸椎段为教学重建，向下延至第6胸椎。':'肌肉模型可能省略部分肌腱或附着。'}点选肌肉查看起止点。</p>}
    {!reset&&<p>{action.note}</p>}
    {canLoad&&<div className="m-condition">
     <button aria-pressed={!loaded} onClick={()=>setLoaded(false)}>主动运动</button>
     <button aria-pressed={loaded} onClick={()=>setLoaded(true)}>{joint==='肘关节'?'负重弯举':'坐姿负重伸膝'}</button>
    </div>}
-   <p>{reset?'仅复位，不推断发力。':action.name==='环转'?'环转只标出部分稳定肌，不将全程归于同一组主动肌。':action.name==='呼气'?'安静呼气以被动回缩为主。':loaded&&canLoad?
+   {(reset||action.name==='环转'||action.name==='呼气'||loaded&&canLoad)&&<p>{reset?'仅复位，不推断发力。':action.name==='环转'?'环转只标出部分稳定肌，不将全程归于同一组主动肌。':action.name==='呼气'?'安静呼气以被动回缩为主。':loaded&&canLoad?
      joint==='肘关节'?(active?'缓慢下放：屈肘肌离心控制伸肘。':'举起负重：屈肘肌向心收缩。'):
       (active?'抬起小腿：股四头肌向心收缩。':'缓慢下放：股四头肌离心控制屈膝。'):
-     '角度表示当前姿势，角色按运动方向标注。经过中立位时，运动方向不变。'}{loaded&&canLoad?' 仅示意发力条件，保持原模型姿势。':''}</p>
+     ''}</p>}
    <details className="m-study">
     <summary>{info.plane}</summary>
     <p>{measure(joint,action.name)}{full&&range.canSplit?` · 全程 ${max-min}°`:''}</p>
     <p>{info.context}</p>
     <p>平面和轴为主要运动的近似描述，数值不是临床正常值。</p>
-     {reading.filter(n=>n.joint===joint).map(item=><details key={item.name}><summary>{item.name} · 功能补充（无独立模型）</summary><p>{item.text}</p></details>)}
     </details>
     </>}
    <details className="m-study"><summary>怎样理解肌肉角色？</summary>
+    <p>角度表示当前姿势，角色按运动方向标注。负重只示意发力条件。</p>
     <p>主动肌提供主要动力，协同肌辅助或抵消不需要的分量，拮抗肌作用方向相反，稳定肌帮助固定支点。相关肌未指定主要角色。</p>
     <p>同一色系的深浅用于区分肌肉，不表示用力大小。青绿色边缘表示选中，金色边缘表示悬停或长按时的临时高亮。</p>
     <p>肌肉发力时缩短为向心收缩，被拉长为离心收缩，长度基本不变为等长收缩，例如屈肘持物不动。播放暂停仅用于观察姿势。</p>
@@ -350,10 +302,9 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
       <strong>{displayName(hovered.name)}</strong> · {currentRole(hovered)}
      {hoverNote&&<div>{hoverNote.label}</div>}
     </div>}
-    {(failed||!models)&&<p role="status">{failed?'无法启动三维运动视图':error||`正在加载模型 · ${progress}%`}{(failed||error)&&<button onClick={()=>location.reload()}>重新加载</button>}</p>}
+    {(failed||!models)&&<p role="status">{failed?'无法启动三维运动视图':error||`正在加载模型 · ${progress}%`}{(failed||error)&&<button onClick={failed?()=>location.reload():retry}>重新加载</button>}</p>}
     {purpose&&<button className="m-mobile m-summary" onClick={showDetails}>{extent?`${extent.label} · 查看起止点`:purpose[0]} ›</button>}
     {!purpose&&extent&&<button className="m-mobile m-summary" onClick={showDetails}>{extent.label} ›</button>}
-    {note&&<button className="m-mobile m-summary" onClick={showDetails}>{note.name} · {note.text} ›</button>}
    </div>
    <div className="m-info">
     {selected.length?<div className="m-selection">
@@ -364,7 +315,7 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
      <button onClick={()=>isolate(true)}>看清选中</button>
      <button onClick={()=>isolate()}>单独看</button>
      <button aria-label="清除选择" onClick={()=>setSelected([])}><X size={16}/></button>
-    </div>:<span>拖动旋转 · <span className="m-pointer-tip">悬停</span><span className="m-touch-tip">长按</span>辨认 · 点击选择</span>}
+    </div>:null}
    </div>
      <div className="m-mobile m-quick">{course?variants||<button onClick={()=>browse('')}>切换动作</button>:actions.length<=2?buttons:<select aria-label="切换动作" value={reset?'':active} onChange={e=>play(+e.target.value)}>{reset&&<option value="" disabled>复位</option>}{actions.map((a,i)=><option key={a.name} value={i}>{actionName(a.name)}</option>)}</select>}<button onClick={()=>setDrawer('parts')}>动作与结构</button></div>
    <section className="m-player">
@@ -377,50 +328,20 @@ function Player({models,error,progress,joint,drawer,setDrawer,start,jump,suspend
        {neutral!==undefined&&neutral>min&&neutral<max&&<i style={{left:`${100*(neutral-min)/(max-min)}%`}}/>}
        <input type="range" aria-label={scale} aria-valuetext={valueText(angle)} min={min} max={max} step={step} value={Math.round(angle/step)*step} onChange={e=>seek(+e.target.value)}/>
       </div><span>{valueText(max)}</span><output aria-label="当前姿势">{valueText(angle)}</output></div>
-    <div className="m-controls">
-      <button aria-label="减小示范值" onClick={()=>seek((Math.round(angle/step)-1)*step)}><StepBack size={18}/></button>
-      <button className="m-play" aria-label={playing?'暂停':finished?'重播':'播放'} onClick={()=>!playing&&finished?play(direction):setPlaying(!playing)}>{playing?<Pause size={19}/>:<Play size={19}/>}</button>
-      <button aria-label="增大示范值" onClick={()=>seek((Math.round(angle/step)+1)*step)}><StepForward size={18}/></button>
-      <button aria-pressed={loop} title="往复循环" onClick={()=>setLoop(!loop)}><Repeat size={16}/>循环</button>
-      <button aria-pressed={compare} title="用蓝灰色骨骼对照动作起点" onClick={()=>setCompare(!compare)}>起点对照</button>
-     <select aria-label="播放速度" value={speed} onChange={e=>setSpeed(+e.target.value)}>{[.25,.5,1,2].map(s=><option key={s} value={s}>{s}×</option>)}</select>
-    </div>
+    <PlaybackControls {...{playing,finished,loop,compare,speed,setLoop,setCompare,setSpeed}}
+     togglePlay={()=>!playing&&finished?play(direction):setPlaying(!playing)}
+     stepBy={n=>seek((Math.round(angle/step)+n)*step)}/>
    </section>
-    <footer>{trace?'蓝线为骨面参考点轨迹，箭头示运动方向，橙线示部分动作的转轴':compare?'蓝灰色虚影为该动作的起始骨位':hasCostalMargin?'BodyParts3D · 第8～10对肋软骨为教学重建':'BodyParts3D · 教学示意，角度与肌肉形变为近似值'}</footer>
+    {(trace||compare)&&<footer>{trace?'蓝线为骨面参考点轨迹，箭头示运动方向，橙线示部分动作的转轴':'蓝灰色虚影为该动作的起始骨位'}</footer>}
   </main>
   <aside className={`m-parts ${drawer==='parts'?'open':''}`}>
     <div className="m-heading">{family.category==='扩展运动'?'扩展运动':label+'动作'}
     <button aria-label={saved?'取消收藏':'收藏当前动作'} aria-pressed={saved} onClick={()=>bookmarks.toggle(current)}><Bookmark size={16} fill={saved?'currentColor':'none'}/>{saved?'已收藏':'收藏'}</button>
     <button className="m-mobile" onClick={()=>setDrawer(null)} aria-label="关闭结构"><X/></button></div>
    {course?<div className="m-course-choice"><b>{family.title}</b>{variants}</div>:<div className="m-basic-choice">{buttons}{variants}</div>}
-   <div className="m-structures" ref={list}>
-   <div className="m-tools">
-    <button aria-pressed={multi} onClick={()=>{setMulti(!multi);setSelected(selected.slice(-1));}}>多选</button>
-    <button disabled={!history.length} onClick={undo}><Undo2 size={14}/>撤销</button>
-    <button onClick={()=>{change(all);setSelected([]);}}>全部恢复</button>
-   </div>
-   {(['肌肉','肌腱','筋膜','骨骼'] as const).map(group=>{
-    const members=parts.filter(p=>(['骨骼','肌腱','筋膜'].includes(p.roles[0])?p.roles[0]:'肌肉')===group);
-    return members.length>0&&<section key={group}>
-    <h3><span>{group}{group==='肌肉'&&!course&&` · ${movement}`}</span><small>不透明度 / 显示</small></h3>
-    {members.map(part=>{
-     const {name}=part,role=currentRole(part),value=opacityFor(part,visibility);
-     return <div key={name} data-name={name} className={`m-part ${selected.includes(name)?'chosen':''} ${hovered===part?'previewing':''}`}
-      onPointerEnter={e=>{if(e.pointerType==='mouse')setPreview({name});}}
-      onPointerLeave={e=>{if(e.pointerType==='mouse')setPreview(undefined);}}>
-      <button className="m-name" aria-pressed={selected.includes(name)} onClick={()=>select(name)}>
-       <i style={{background:palette.get(name)}}/>{displayName(name)}
-       {group==='肌肉'&&<small>{role}</small>}
-      </button>
-       <input type="range" aria-label={`${displayName(name)}不透明度`} title={`不透明度 ${Math.round(value*100)}%`} min={0} max={100} value={Math.round(value*100)}
-       onPointerDown={()=>setHistory(h=>[...h.slice(-39),visibility])}
-       onKeyDown={e=>{if(!e.repeat&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageDown','PageUp'].includes(e.key))setHistory(h=>[...h.slice(-39),visibility]);}}
-       onChange={e=>setVisibility({...visibility,[name]:Number(e.target.value)/100})}/>
-       <button aria-label={`${value?'隐藏':'显示'}${displayName(name)}`} onClick={()=>opacity([name],value?0:1)}>{value?<Eye size={17}/>:<EyeOff size={17}/>}</button>
-     </div>;
-    })}
-   </section>})}
-   </div>
+   <StructureList {...{list,parts,selected,multi,layers,currentRole,palette,displayName,select,hovered,setPreview}}
+    movement={course?undefined:movement} toggleMulti={()=>{setMulti(!multi);setSelected(selected.slice(-1));}}
+    restore={()=>{change(all);setSelected([]);}}/>
    {explanation}
   </aside>
  </>;
