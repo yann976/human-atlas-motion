@@ -125,7 +125,7 @@ export function createBodyMap(host:HTMLDivElement,models:Models,pick:(p:MapPick)
  }
  const {skin,shell,paint}=surfaceLayer(geometry(skinId));
  scene.add(skin,shell);
- const surfaces=staticParts.map(({part,id,left})=>({
+ const surfaces=staticParts.filter(({id})=>models.has(id)).map(({part,id,left})=>({
   id,part,left,mesh:new T.Mesh(geometry(id),new T.MeshStandardMaterial({roughness:.76})),
  }));
  const margins=costalMargins(surfaces);

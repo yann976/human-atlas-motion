@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import baseline from './models/baseline.json' with {type:'json'};
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import atlas from '../public/models/atlas.json' with {type:'json'};
@@ -6,6 +8,12 @@ import {geometryFor} from '../app/model-store.ts';
 
 const ids=new Set();
 const read=path=>readFileSync(new URL('../public'+path,import.meta.url));
+const files=['atlas.json',...atlas.chunks.flatMap(c=>[c.url,c.gzip].map(url=>url.split('/').at(-1)))];
+assert.deepEqual(files.sort(),Object.keys(baseline).sort());
+for(const file of files){
+ const digest=createHash('sha256').update(read('/models/'+file)).digest('hex');
+ assert.equal(digest,baseline[file],`Model changed relative to 51fecc1: ${file}`);
+}
 let triangles=0;
 for(const [index,chunk] of atlas.chunks.entries()){
  const bytes=read(chunk.url);
@@ -36,4 +44,4 @@ assert.equal(ids.size,2374);
 assert.equal(triangles,atlas.triangles);
 assert.equal(atlas.concepts.length,3556);
 for(const concept of atlas.concepts)assert(concept.elements.length&&concept.elements.every(id=>ids.has(id)),concept.name);
-console.log(`${ids.size} meshes, ${triangles} triangles, raw and gzip assets verified.`);
+console.log(`${ids.size} meshes, ${triangles} triangles, ${files.length} SHA-256 checks and gzip contents verified.`);

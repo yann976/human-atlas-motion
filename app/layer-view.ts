@@ -3,7 +3,7 @@ import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import type {Atlas,Part} from './anatomy';
 import {layers,type LayerPart} from './layer-data';
 import {PointerTap} from './pointer-tap';
-import {geometryFor,readChunk} from './model-store';
+import {geometryFor,readChunk,warmModels} from './model-store';
 
 const muscleColors=['#923742','#b94d3b','#d06a4c','#ac3933'];
 const nerveColors=['#c87515','#efb741','#dc5504','#a95216','#e24c12'];
@@ -73,6 +73,7 @@ export function layerView(host:HTMLElement,atlas:Atlas,items:LayerPart[],pick:(i
   }
   draw();
   const missing=[...needed].filter(i=>failed.has(i)).length;
+  if(!needed.size&&meshes.size)void warmModels(atlas);
   retryable(!lost&&missing>0);
   status(lost?'三维视图中断，等待恢复':missing?`${missing} 个分片加载失败`:needed.size?`正在加载 · ${needed.size} 个分片`:'');
   for(const chunk of needed){

@@ -1,9 +1,10 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
+import {Box3,Vector3} from 'three';
 import {ArrowLeft,ArrowRight,BookOpen,Check,ChevronDown,ChevronRight,ChevronUp,CircleHelp,ExternalLink,LocateFixed,Maximize2,Minimize2,Search,Undo2,Waypoints,X} from 'lucide-react';
 import {landmarks,muscleFunction} from './muscle-guide';
 import {partTitle} from './motion-study';
 import {modelExtent} from './model-extent';
-import {rehabModels,activities,sectionAreas,sectionMoves,associations,references,rigName,searchAreas,sides,toggleArea,
+import {rehabModels,skinId,staticParts,activities,sectionAreas,sectionMoves,associations,references,rigName,searchAreas,sides,toggleArea,
  type Activity,type Area,type Association,type Demo,type Side,type Source} from './rehab-data';
 import type {MapPick} from './rehab-map';
 import {AnimationSelect,BodyAnimation,BodyMap,bodyColors,demoLabel} from './rehab-stage';
@@ -82,8 +83,9 @@ function MuscleDetail({item,step,refer,toggleReferral,go,left}:{item:Association
  </div>;
 }
 
+const skinOnly=new Set([skinId]);
+const inspectionModels=new Set([skinId,...staticParts.map(p=>p.id)]);
 export default function Rehab({atlas}:{atlas:Atlas}){
- const {models,error,progress,retry}=useModels(atlas,rehabModels);
  const dialog=useRef<HTMLDialogElement>(null),sourcesDialog=useRef<HTMLDialogElement>(null);
  const resultsPanel=useRef<HTMLElement>(null),choicesPanel=useRef<HTMLElement>(null);
  const [requested,setStep]=useState<Step>('选择部位'),[refer,setRefer]=useState(false);
@@ -106,9 +108,16 @@ export default function Rehab({atlas}:{atlas:Atlas}){
  const layer=step==='选择部位'?'体表':refer?'牵涉痛':'肌肉';
  const locationReason=item?.reasons.filter(r=>'area' in r).find(r=>!refer||r.kind==='牵涉痛');
  const summary=`${side}${areas.length?' · '+areas.join('、'):''}`;
- const current=step==='运动原理'&&item?demo??item.demos[0]:undefined;
+  const current=step==='运动原理'&&item?demo??item.demos[0]:undefined;
+ const joint=current?.joint;
+ const required=useMemo(()=>joint?new Set(joints[joint].parts.flatMap(p=>p.ids)):
+  step==='选择部位'?skinOnly:inspectionModels,[joint,step]);
+ const {models,error,progress,retry}=useModels(atlas,required);
  const colorDemo=current??(item?.matchedCount?item.demos[0]:moves.length?activities[moves[0]][0]:undefined);
- const scheme=useMemo(()=>bodyColors(models,colorDemo),[models,colorDemo]);
+ // Colour allocation needs only the catalogue bounds, even before meshes arrive.
+ const bounds=useMemo(()=>new Map(atlas.parts.filter(p=>rehabModels.has(p.id)).map(({id,bounds:[lo,hi]})=>
+  [id,{boundingBox:new Box3(new Vector3().fromArray(lo),new Vector3().fromArray(hi))}])),[atlas]);
+ const scheme=useMemo(()=>bodyColors(bounds,colorDemo),[bounds,colorDemo]);
  const limit=5;
  const shown=more?results:results.slice(0,limit);
  if(item&&!shown.includes(item))shown[limit-1]=item;

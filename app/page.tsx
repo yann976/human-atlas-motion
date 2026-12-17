@@ -2,6 +2,7 @@ import {lazy,Suspense,useEffect,useState} from 'react';
 import type {Atlas} from './anatomy';
 import {jointFromHash} from './motion-data';
 import {Layers} from './layers';
+import {readAtlas} from './model-store';
 
 const Motion=lazy(()=>import('./motion'));
 const Rehab=lazy(()=>import('./rehab'));
@@ -25,10 +26,7 @@ export default function Home(){
  useEffect(()=>{
   const request=new AbortController();
   const timer=setTimeout(()=>request.abort(),90000);
-  fetch('/models/atlas.json',{signal:request.signal}).then(response=>{
-   if(!response.ok)throw new Error(`HTTP ${response.status}`);
-   return response.json();
-  }).then(setAtlas).catch(e=>setError(request.signal.aborted?'连接超时':e.message)).finally(()=>clearTimeout(timer));
+  readAtlas(request.signal).then(setAtlas).catch(e=>setError(request.signal.aborted?'连接超时':e.message)).finally(()=>clearTimeout(timer));
   return ()=>{clearTimeout(timer);request.abort()};
  },[]);
  if(error)return <main className="app-wait" role="alert">模型目录加载失败：{error}<button onClick={()=>location.reload()}>重新加载</button></main>;

@@ -3,7 +3,7 @@ import {Vector3} from 'three';
 import {ArrowLeftRight,ChevronDown,Layers,RotateCcw,SkipBack,X} from 'lucide-react';
 import {colors,joints,shownRole,type Role} from './motion-data';
 import {PlaybackControls,StructureList,usePlaybackClock,useVisibility} from './motion-controls';
-import {roleColors} from './motion-appearance';
+import {roleColors,type ColorBounds} from './motion-appearance';
 import {motionRange} from './motion-range';
 import {actionName,partName,partTitle} from './motion-study';
 import {createView,focusedVisibility,opacityFor,type Models,type Preview} from './motion-view';
@@ -13,7 +13,7 @@ import {baseName,rehabMuscles,rigName,type Area,type Association,type Demo,type 
 import type {Section} from './rehab-body';
 import {backMuscles,createBodyMap,muscleOpacity,type Facing,type Layer,type MapPick} from './rehab-map';
 
-export function bodyColors(models:Models|null,demo?:Demo){
+export function bodyColors(models:ColorBounds,demo?:Demo){
  const joint=demo?.joint??'肩关节',parts=joints[joint].parts;
  const roles=new Map<string,Role>();
  // Keep the player's part order for identical tones, then add static context.

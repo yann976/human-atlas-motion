@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {gzipSync} from 'node:zlib';
+import {readFileSync} from 'node:fs';
+import baseline from './models/baseline.json' with {type:'json'};
 import {readChunk} from '../app/model-store.ts';
 
 const original=globalThis.fetch;
@@ -38,7 +40,17 @@ try{
  responses=[packed];
  await readChunk(chunk('cancel'),signal);
  assert.deepEqual(requests.slice(-2),['cancel.gz','cancel.gz']);
- console.log('Model cache, gzip, fallback, retry and cancellation verified.');
+ // A same-length damaged response must fail SHA-256 and use the raw fallback.
+ const url='/models/body-0.bin';
+ const raw=readFileSync(new URL('../public'+url,import.meta.url));
+ const bad=Buffer.from(raw);
+ bad[0]^=1;
+ responses=[bad,raw];
+ const valid=await readChunk({...chunk(url),bytes:raw.length},signal);
+ assert.deepEqual(Buffer.from(valid),raw);
+ const version=baseline['body-0.bin'];
+ assert.deepEqual(requests.slice(-2),[`${url}.gz?v=${version}`,`${url}?v=${version}`]);
+ console.log('Model cache, integrity, versioning, gzip, fallback, retry and cancellation verified.');
 }finally{
  globalThis.fetch=original;
 }

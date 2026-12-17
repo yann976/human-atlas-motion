@@ -1,7 +1,6 @@
 import * as T from 'three';
 import {colors,joints,type Joint,type PartSpec,type Role} from './motion-data.ts';
 import {counterparts} from './motion-study.ts';
-import type {Models} from './motion-view.ts';
 
 // Ordered by lightness. Stay within the functional hue even at the extremes.
 const tones:Partial<Record<Role,string[]>>={
@@ -15,7 +14,8 @@ const tones:Partial<Record<Role,string[]>>={
 
 // Allocate contrasting tones to nearby structures in the rest pose. Do not
 // recompute on camera, visibility or selection changes, or during animation.
-export function roleColors(joint:Joint,models:Models|null,role:(p:PartSpec)=>Role,parts=joints[joint].parts){
+export type ColorBounds=ReadonlyMap<string,{boundingBox:T.Box3|null;computeBoundingBox?():void}>;
+export function roleColors(joint:Joint,models:ColorBounds|null,role:(p:PartSpec)=>Role,parts=joints[joint].parts){
  const result=new Map<string,string>();
  const groups=new Map<Role,{name:string;box:T.Box3;level:number}[]>();
  for(const part of parts){
@@ -30,7 +30,7 @@ export function roleColors(joint:Joint,models:Models|null,role:(p:PartSpec)=>Rol
   const box=new T.Box3();
   for(const id of part.ids){
    const g=models.get(id)!;
-   if(!g.boundingBox)g.computeBoundingBox();
+   if(!g.boundingBox)g.computeBoundingBox?.();
    box.union(g.boundingBox!);
   }
   // Compare bilateral muscles in the same half of the body so proximity

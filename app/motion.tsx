@@ -15,7 +15,7 @@ import {CourseList,modes,useBookmarks,type Mode} from './course-library';
 import {Bookmark} from 'lucide-react';
 import {excursionText,type Course} from './movement-courses';
 import {basicCourse,courseTitle,directory,familyOf,primary,variation} from './course-index';
-import {coursePlan} from './course-view';
+import {coursePlan,type CoursePlan} from './course-view';
 
 type Drawer='regions'|'parts'|null;
 const all:Visibility={};
@@ -25,9 +25,7 @@ const regionTerms=(name:Joint)=>[name,regionName(name),name==='躯干'?'卷腹':
 const muscleIndex=[...new Set(jointList.flatMap(j=>joints[j].parts.map(p=>p.name)))].filter(n=>muscleFunction(n))
  .map(name=>({name,terms:name+' '+partTitle(name),links:related(name),description:muscleFunction(name).join('')}));
 
-const motionModels=new Set(jointList.flatMap(j=>joints[j].parts.flatMap(p=>p.ids)));
 export default function Motion({initial,atlas}:{initial:Joint;atlas:Atlas}){
- const props=useModels(atlas,motionModels);
  const dialog=useRef<HTMLDialogElement>(null);
 
  const [region,setRegion]=useState(initial);
@@ -40,7 +38,16 @@ export default function Motion({initial,atlas}:{initial:Joint;atlas:Atlas}){
   nav.current?.scrollTo(0,0);
   setDrawer(matchMedia('(max-width:960px),(max-height:520px)').matches?'regions':null);
  }
- const [course,setCourse]=useState<Course>();
+  const [course,setCourse]=useState<Course>();
+ const plan=useMemo(()=>course&&coursePlan(course),[course]);
+ const required=useMemo(()=>{
+  const regions=plan&&!plan.local?[...plan.groups.keys()]:[plan?.local??region];
+  const ids=new Set(regions.flatMap(j=>joints[j].parts.flatMap(p=>p.ids)));
+  for(const row of plan?.boneRows??[])ids.add(row.id);
+  for(const part of plan?.parts??[])for(const id of part.ids)ids.add(id);
+  return ids;
+ },[region,plan]);
+ const props=useModels(atlas,required);
  const [session,setSession]=useState(0);
  const [drawer,setDrawer]=useState<Drawer>(null);
  const [query,setQuery]=useState('');
@@ -102,14 +109,13 @@ export default function Motion({initial,atlas}:{initial:Joint;atlas:Atlas}){
     <p className="m-empty">没有匹配的部位或肌肉</p>
     </>}
   </nav>
-   <Player key={`${region}-${session}`} bookmarks={bookmarks} course={course} openCourse={openCourse} suspended={drawer==='regions'} browse={browse} joint={region} drawer={drawer} setDrawer={setDrawer} start={link} jump={l=>choose(l.joint,l)} {...props}/>
+    <Player key={`${region}-${session}`} bookmarks={bookmarks} course={course} plan={plan} openCourse={openCourse} suspended={drawer==='regions'} browse={browse} joint={region} drawer={drawer} setDrawer={setDrawer} start={link} jump={l=>choose(l.joint,l)} {...props}/>
  </dialog>;
 }
 
 interface PlayerProps extends ReturnType<typeof useModels> {course?:Course;openCourse:(c:Course,m?:string)=>void;suspended:boolean;browse:(m:string)=>void;joint:Joint;drawer:Drawer;setDrawer:(d:Drawer)=>void;start?:Link;jump:(l:Link)=>void}
-function Player({models,error,progress,retry,joint,drawer,setDrawer,start,jump,suspended,browse,course,openCourse,bookmarks}:PlayerProps&{bookmarks:ReturnType<typeof useBookmarks>}){
+function Player({models,error,progress,retry,joint,drawer,setDrawer,start,jump,suspended,browse,course,plan,openCourse,bookmarks}:PlayerProps&{plan?:CoursePlan;bookmarks:ReturnType<typeof useBookmarks>}){
   const {actions}=joints[joint];
-  const plan=useMemo(()=>course?coursePlan(course):undefined,[course]);
   const parts=plan?.parts??joints[joint].parts;
  const limb=regions.some(g=>(g.group==='上肢'||g.group==='下肢')&&g.items.some(([n])=>n===joint));
  const label=limb?`右${regionName(joint)}`:regionName(joint);

@@ -2,14 +2,83 @@ import {useEffect,useState} from 'react';
 import {BufferGeometry,BufferAttribute,Box3,Vector3} from 'three';
 import type {Atlas,Part} from './anatomy.ts';
 import type {Models} from './motion-view.ts';
+import {directory,modelFile,storedModels} from './model-cache.ts';
+
+export async function readAtlas(signal:AbortSignal):Promise<Atlas>{
+ if(directory){
+  const bytes=await readChunk(directory,signal);
+  buffers.delete(directory.url);
+  return JSON.parse(new TextDecoder().decode(bytes));
+ }
+ const file=modelFile('/models/atlas.json');
+ let data=await file.cached();
+ signal.throwIfAborted();
+ if(!data){
+  const response=await fetch(file.url(),{signal,cache:'no-cache'});
+  if(!response.ok)throw Error(`HTTP ${response.status}`);
+  data=await response.arrayBuffer();
+  await file.save(data,signal);
+ }
+ signal.throwIfAborted();
+ return JSON.parse(new TextDecoder().decode(data));
+}
 
 // Only immutable binary data survives a module switch. Views own their GPU resources.
 const buffers=new Map<string,ArrayBuffer>();
 type Chunk=Atlas['chunks'][number];
+let foreground=0;
+let warming:{url:string;promise:Promise<ArrayBuffer>}|undefined;
+let started=false;
+
+// A single low-priority transfer at a time. Only foreground requests keep
+// decompressed buffers in memory or construct geometry.
+export async function warmModels(atlas:Atlas){
+ if(started)return;
+ started=true;
+ const connection=(navigator as Navigator&{connection?:{saveData?:boolean}}).connection;
+ if(connection?.saveData)return;
+ const stored=await storedModels().catch(()=>undefined);
+ if(!stored)return;
+ const queue=atlas.chunks.filter(c=>!stored.has(c.url)&&!buffers.has(c.url));
+ // Surface picking and the shared motion rigs are common next steps.
+ const priority=(c:Chunk)=>c.url.endsWith('/skin.bin')?0:/\/(bones-|body-[1-5]\.|muscles-)/.test(c.url)?1:2;
+ queue.sort((a,b)=>priority(a)-priority(b));
+ async function next(){
+  if(!queue.length||connection?.saveData)return;
+  if(document.hidden){document.addEventListener('visibilitychange',next,{once:true});return}
+  if(!navigator.onLine){window.addEventListener('online',next,{once:true});return}
+  if(foreground){setTimeout(next,400);return}
+  const chunk=queue.shift()!;
+  if(!buffers.has(chunk.url)){
+   const promise=download(chunk,new AbortController().signal,()=>{},true);
+   warming={url:chunk.url,promise};
+   try{await promise}catch{/* A foreground request can retry later. */}
+   finally{warming=undefined}
+  }
+  setTimeout(next,100);
+ }
+ setTimeout(next,600);
+}
+
 export async function readChunk(chunk:Chunk,signal:AbortSignal,report=(fraction:number)=>{}){
  signal.throwIfAborted();
- const cached=buffers.get(chunk.url);
- if(cached)return cached;
+ foreground++;
+ try{
+  let data=buffers.get(chunk.url);
+  if(!data&&warming?.url===chunk.url){
+   try{data=await warming.promise}catch{signal.throwIfAborted()}
+  }
+  data??=await modelFile(chunk.url).cached();
+  signal.throwIfAborted();
+  data??=await download(chunk,signal,report,false);
+  signal.throwIfAborted();
+  buffers.set(chunk.url,data);
+  return data;
+ }finally{foreground--}
+}
+
+async function download(chunk:Chunk,signal:AbortSignal,report:(fraction:number)=>void,background:boolean){
+ const file=modelFile(chunk.url);
  const gzip=typeof DecompressionStream!=='undefined'&&chunk.gzip;
  for(let attempt=0;attempt<2;attempt++){
   const url=attempt===0&&gzip?gzip:chunk.url;
@@ -19,7 +88,7 @@ export async function readChunk(chunk:Chunk,signal:AbortSignal,report=(fraction:
   signal.addEventListener('abort',abort,{once:true});
   let timer=setTimeout(abort,60000);
   try{
-   const response=await fetch(url,{signal:controller.signal,cache:attempt?'reload':'default'});
+   const response=await fetch(file.url(url),{signal:controller.signal,cache:attempt?'reload':'default',priority:background?'low':'high'});
    if(!response.ok||!response.body)throw new Error(`HTTP ${response.status}`);
    const reader=response.body.getReader(),blocks:BlobPart[]=[];
    let received=0;
@@ -38,10 +107,12 @@ export async function readChunk(chunk:Chunk,signal:AbortSignal,report=(fraction:
     :await blob.arrayBuffer();
    signal.throwIfAborted();
    if(data.byteLength!==chunk.bytes)throw new Error('模型数据长度不符');
-   buffers.set(chunk.url,data);return data;
+   await file.save(data,signal);
+   signal.throwIfAborted();
+   return data;
   }catch(error){
    signal.throwIfAborted();
-   if(attempt===1)throw controller.signal.aborted?new Error('模型下载超时'):error;
+   if(background||attempt===1)throw controller.signal.aborted?new Error('模型下载超时'):error;
   }finally{clearTimeout(timer);signal.removeEventListener('abort',abort)}
  }
  throw new Error(`模型加载失败：${chunk.url}`);
@@ -58,7 +129,7 @@ export function geometryFor(p:Part,data:ArrayBuffer){
 
 export function useModels(atlas:Atlas,required:Set<string>){
  const [attempt,setAttempt]=useState(0);
- const [models,setModels]=useState<Models|null>(null);
+ const [loadedModels,setModels]=useState<{required:Set<string>;models:Models}|null>(null);
  const [error,setError]=useState(''),[progress,setProgress]=useState(0);
  useEffect(()=>{
   setError('');setProgress(0);setModels(null);
@@ -87,9 +158,10 @@ export function useModels(atlas:Atlas,required:Set<string>){
   Promise.all([worker(),worker()]).then(()=>{
    if(signal.aborted)return;
    if(result.size!==required.size)throw new Error('模型目录缺少所需结构');
-   setModels(result);
+    setModels({required,models:result});
+    void warmModels(atlas);
   }).catch(e=>{if(!signal.aborted){setError(`模型加载失败：${e.message}`);request.abort()}});
   return ()=>{request.abort();result.forEach(g=>g.dispose())};
  },[atlas,required,attempt]);
- return {models,error,progress,retry:()=>setAttempt(n=>n+1)};
+ return {models:loadedModels?.required===required?loadedModels.models:null,error,progress,retry:()=>setAttempt(n=>n+1)};
 }

@@ -23,5 +23,6 @@ jobs:
       - run: node scripts/audit-excursion.mjs
       - run: node scripts/validate-motion.mjs
       - run: npm run build
+      - run: node scripts/validate-delivery.mjs
       - run: cmp LICENSE dist/LICENSE
       - run: cmp public/ATTRIBUTION.md dist/ATTRIBUTION.md
