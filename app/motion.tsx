@@ -70,7 +70,7 @@ export default function Motion({initial,atlas}:{initial:Joint;atlas:Atlas}){
    setSession(n=>n+1);
   setLink(next);
   setRegion(name);setDrawer(null);if(mode==='基本运动'&&!muscle)setQuery('');
-   location.hash=joints[name].hash;
+   history.replaceState({...history.state,motionJoint:joints[name].hash},'','#motion');
   }
  function openCourse(c:Course,muscle=''){
   const joint=primary(c);

@@ -19,7 +19,7 @@ for(const g of regions){
  for(const [joint] of g.items){
   const local=rows=>rows.filter(f=>directoryJoint(f)===joint);
   const r=joints[joint];
-  lines.push(`### ${joint} · \`#${r.hash}\``,'',`**基本运动**：${r.actions.map(a=>actionName(a.name)).join('、')}。`,'');
+  lines.push(`### ${joint} · \`#motion/${r.hash}\``,'',`**基本运动**：${r.actions.map(a=>actionName(a.name)).join('、')}。`,'');
   for(const f of local(basic).filter(f=>f.choices.length>1))
    lines.push(`- ${f.title}：${f.choices.map(variation).join('、')}`);
   if(lines.at(-1))lines.push('');

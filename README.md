@@ -79,7 +79,7 @@ npm ci
 npm run dev
 ```
 
-打开 [全身图谱](http://localhost:3016/)、[运动解剖](http://localhost:3016/#elbow) 或 [运动康复](http://localhost:3016/#rehab)。运行 `npm run build` 生成 `dist/`，部署时将其作为静态站点根目录。也可用仓库中的 `vercel.json` 部署到 Vercel。
+打开 [全身图谱](http://localhost:3016/#atlas)、[运动解剖](http://localhost:3016/#motion) 或 [运动康复](http://localhost:3016/#rehab)。运行 `npm run build` 生成 `dist/`，部署时将其作为静态站点根目录。也可用仓库中的 `vercel.json` 部署到 Vercel。
 
 ## 发布正式版本
 

@@ -2,9 +2,9 @@ import {useRef} from 'react';
 import {Info,X} from 'lucide-react';
 import {Credits} from './credits';
 
-export function Modules({active,motion='#elbow'}:{active:'全身图谱'|'运动解剖'|'运动康复';motion?:string}){
+export function Modules({active}:{active:'全身图谱'|'运动解剖'|'运动康复'}){
  return <nav className="modules" aria-label="模块切换">
-  {Object.entries({'全身图谱':'#atlas','运动解剖':motion,'运动康复':'#rehab'}).map(([name,url])=>
+  {Object.entries({'全身图谱':'#atlas','运动解剖':'#motion','运动康复':'#rehab'}).map(([name,url])=>
    name===active?<strong key={name} aria-current="page">{name}</strong>:<a key={name} href={url}>{name}</a>)}
  </nav>;
 }

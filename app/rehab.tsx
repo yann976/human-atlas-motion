@@ -182,10 +182,10 @@ export default function Rehab({atlas}:{atlas:Atlas}){
  function reset(){
   change(empty,false);setHistory([]);setQuery('');setFocus(n=>n+1);go('选择部位');
  }
- return <dialog ref={dialog} lang="zh-CN" aria-label="运动康复" className="rehab" data-empty={!item} data-step={step} data-wide={wide}
+  return <dialog ref={dialog} lang="zh-CN" aria-label="运动康复" className="rehab" data-empty={!item} data-step={step} data-wide={wide}
   onKeyDown={e=>e.stopPropagation()} onCancel={e=>{e.preventDefault();if(step!=='选择部位')go(step==='运动原理'?'相关肌肉':'选择部位');else location.hash='atlas';}}>
   <header className="r-header">
-   <Modules active="运动康复" motion={'#'+joints[current?.joint??item?.demos[0]?.joint??(section==='全身'||section==='肩部'?'肩关节':regions[section].joints[0])].hash}/>
+    <Modules active="运动康复"/>
    <div><span>{section}</span></div>
    <nav>
     <button onClick={()=>sourcesDialog.current?.showModal()} aria-label="资料与依据"><BookOpen size={16}/><span>资料与依据</span></button>

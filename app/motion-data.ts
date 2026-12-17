@@ -106,7 +106,8 @@ export const joints:Record<Joint,Region>={
 };
 export const jointList:Joint[]=['肘关节','膝关节',...catalogue.map(c=>c.name).filter(n=>n!=='肘关节'&&n!=='膝关节')];
 export function jointFromHash(hash:string){
- return jointList.find(j=>'#'+joints[j].hash===hash);
+ const key=hash.replace(/^#motion\/|^#/,'');
+ return jointList.find(j=>joints[j].hash===key);
 }
 export function roleFor(part:PartSpec,move:Action):Role{
  if(['骨骼','肌腱','筋膜'].includes(part.roles[0]))return part.roles[0];

@@ -1,21 +1,33 @@
 import {lazy,Suspense,useEffect,useState} from 'react';
 import type {Atlas} from './anatomy';
-import {jointFromHash} from './motion-data';
+import {jointFromHash,regions} from './motion-data';
 import {Layers} from './layers';
 import {readAtlas} from './model-store';
 
 const Motion=lazy(()=>import('./motion'));
 const Rehab=lazy(()=>import('./rehab'));
 
+function currentRoute(){
+ const hash=location.hash;
+ const linked=jointFromHash(hash);
+ if(hash==='#motion'||linked){
+  const joint=linked??jointFromHash(history.state?.motionJoint??'')??regions[0].items[0][0];
+  return {hash:'#motion',joint};
+ }
+ return {hash:hash==='#layers'?'#atlas':hash,joint:undefined};
+}
+
 export default function Home(){
- const [route,setRoute]=useState(location.hash);
+ const [{hash:route,joint},setRoute]=useState(currentRoute);
  const [atlas,setAtlas]=useState<Atlas>();
  const [error,setError]=useState('');
- const joint=jointFromHash(route);
  useEffect(()=>{
   function sync(){
-   if(location.hash==='#layers')history.replaceState(history.state,'','#atlas');
-   setRoute(location.hash);
+   const next=currentRoute();
+   if(next.hash!==location.hash){
+    history.replaceState({...history.state,motionJoint:next.joint?location.hash:undefined},'',next.hash);
+   }
+   setRoute(next);
   }
   sync();window.addEventListener('hashchange',sync);
   return ()=>window.removeEventListener('hashchange',sync);

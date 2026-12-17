@@ -2,6 +2,14 @@
 
 ## 未发布
 
+## [0.5.1](https://github.com/yann976/human-atlas-motion/releases/tag/v0.5.1) · 2026-12-17
+
+### 统一模块导航与运动解剖入口
+
+- 全身图谱、运动解剖、运动康复的入口分别为 `#atlas`、`#motion` 和 `#rehab`。
+- 点击「运动解剖」默认播放目录首项「头颈部 · 前屈」。切换部位时地址栏保持 `#motion`，刷新后保留当前部位。
+- 更新动作索引和使用说明。可用 `#motion/elbow` 等链接直达指定部位，旧链接 `#elbow` 等仍然有效。
+
 ## [0.5.0](https://github.com/yann976/human-atlas-motion/releases/tag/v0.5.0) · 2026-12-17
 
 ### 全身图谱与运动康复
